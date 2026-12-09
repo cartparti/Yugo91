@@ -176,19 +176,28 @@ class Post {
 
 // ===== GPU-animated infantry =====
 // bones: 0 pelvis, 1 torso+head, 2 arms+weapon, 3 L thigh, 4 L shin, 5 R thigh, 6 R shin
-// parts: 0 uniform, 1 skin, 2 helmet/hair, 3 webbing, 4 gun metal, 5 wood, 6 boots, 7 dark cloth
+// parts: 0 uniform, 1 skin, 2 headgear, 3 canvas, 4 gun metal, 5 wood, 6 boots, 7 dark cloth, 8 red insignia, 9 hair, 10 leather
 const SOLDIER_GLSL = `
 #ifndef FL_UTIME
 #define FL_UTIME
 uniform float uTime;
 #endif
-attribute float bone; attribute float part;
+attribute float bone; attribute float part; attribute float vk; attribute vec4 aK;
 attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; attribute vec3 aCol; attribute vec3 aHelm;
-varying vec3 vPC;
+varying vec3 vPC; varying vec4 vCm; varying vec3 vPP;
 float gStump_ = 0.;
 mat3 rZ(float a){ float c = cos(a), s = sin(a); return mat3(c, s, 0., -s, c, 0., 0., 0., 1.); }
 mat3 rX(float a){ float c = cos(a), s = sin(a); return mat3(1., 0., 0., 0., c, s, 0., -s, c); }
+bool kitShows_() {
+  if (vk < 0.5) return true;
+  float hd = aK.y;
+  if (vk < 16.5) return abs(vk - 10. - hd) < 0.1;
+  if (vk < 17.5) return hd > 1.5 && hd < 6.5 && abs(hd - 5.) > 0.1;
+  if (vk < 29.5) return abs(vk - 20. - aK.z) < 0.1;
+  return abs(vk - 30. - aK.w) < 0.1;
+}
 void soldierXf(inout vec3 p, inout vec3 n) {
+  if (!kitShows_()) { p = vec3(0.); return; }
   float ph = aA.x, mv = aA.y, rn = aA.z, aim = aA.w, cr = aB.x, pr = aB.y, de = aB.z, rc = aB.w;
   float idle = uTime*1.6 + aC.y*6.283;
   // gore: aC.w = mask bits + blood fraction. bits 1 L shin, 2 L leg, 4 R shin, 8 R leg, 16 head
@@ -234,141 +243,289 @@ void soldierXf(inout vec3 p, inout vec3 n) {
   if (de > 0.001) { float e = min(1., de*de*1.1); float a = e*1.5708*aC.x; mat3 r = rZ(a); p = r*p; n = r*n; p.y += 0.16*e; }
   p *= aC.z;
 }
+vec3 hairCol_() { return vec3(0.07, 0.05, 0.035)*(0.7 + aC.y*0.9); }
 vec3 partColor() {
-  vec3 c = aCol*0.82;
-  if (part == 1.0) c = vec3(0.50, 0.30, 0.20)*(0.85 + aC.y*0.3);
+  float cid = aK.x; bool civ = cid > 7.5;
+  vec3 c = aCol*0.82; float camo = 0., shade = 1.;
+  if (part == 0.0 || part == 7.0) {
+    if (civ) { c = position.y < 0.99 ? vec3(0.06, 0.085, 0.15)*(0.9 + aC.y*0.25) : aCol*0.8; if (part == 7.0) c *= 0.8; }
+    else { camo = cid; shade = part == 7.0 ? 0.72 : 1.0; }
+  }
+  else if (part == 1.0) c = vec3(0.50, 0.30, 0.20)*(0.85 + aC.y*0.3);
   else if (part == 2.0) c = aHelm;
-  else if (part == 3.0) c = mix(aCol*0.62, vec3(0.10,0.09,0.055), 0.45);
+  else if (part == 3.0) c = vec3(0.105, 0.105, 0.062)*(0.9 + aC.y*0.2);
   else if (part == 4.0) c = vec3(0.018, 0.018, 0.02);
   else if (part == 5.0) c = vec3(0.16, 0.07, 0.025);
-  else if (part == 6.0) c = vec3(0.025, 0.02, 0.016);
-  else if (part == 7.0) c = aCol*0.55;
-  float bl = fract(aC.w);
+  else if (part == 6.0) c = vec3(0.022, 0.018, 0.014);
+  else if (part == 8.0) c = vec3(0.55, 0.03, 0.02);
+  else if (part == 9.0) c = aK.y > 5.5 ? aHelm : hairCol_();
+  else if (part == 10.0) c = vec3(0.1, 0.065, 0.038);
+  float bl = fract(aC.w), bm = 0.;
   if (bl > 0.01 && (part == 0.0 || part == 1.0 || part == 3.0 || part == 7.0)) {
     vec3 q = floor(position*vec3(7., 9., 7.));
     float nz = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719)) + aC.y*43.7)*43758.5453);
     float zone = 0.25 + 0.75*smoothstep(0.75, 1.1, position.y)*(1. - smoothstep(1.3, 1.5, position.y));
     float nz2 = fract(sin(dot(floor(position*vec3(2.5, 3., 2.5)), vec3(7.13, 157.1, 113.7)) + aC.y*17.)*24634.63);
-    c = mix(c, vec3(0.085, 0.006, 0.005), step(nz*0.6 + nz2*0.4, bl*zone*0.75)*0.92);
+    bm = step(nz*0.6 + nz2*0.4, bl*zone*0.75)*0.92;
   }
-  c = mix(c, vec3(0.32, 0.015, 0.012), gStump_);
-  return c*(1. - aB.z*0.25);
+  vec3 bc = vec3(0.085, 0.006, 0.005);
+  if (gStump_ > 0.5) { camo = 0.; c = vec3(0.32, 0.015, 0.012); bm = 0.; }
+  float dk = 1. - aB.z*0.25;
+  vCm = vec4(camo, shade*dk, bm, aC.y);
+  if (camo > 0.5) return bc*dk;
+  c = mix(c, bc, bm);
+  return c*dk;
 }`;
+// camouflage patterns, evaluated per pixel in the soldier's own (rest-pose) space so the print moves with the cloth
+function camoGLSL() {
+  const L = h => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; };
+  const sw = k => CAMO[k].sw.map(L);
+  const [a1, a2, a3] = sw('m77'), [b0, b1, b2, b3] = sw('m89'), [c0, c1, c2, c3] = sw('m81'), [d0, d1, d2, d3] = sw('flecktarn'), [e0, e1, e2, e3] = sw('tiger'), [f0, f1, f2, f3] = sw('police'), [g0] = sw('black');
+  return `
+float ch3_(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)))*43758.5453); }
+float cvn_(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f);
+  return mix(mix(mix(ch3_(i), ch3_(i + vec3(1.,0.,0.)), f.x), mix(ch3_(i + vec3(0.,1.,0.)), ch3_(i + vec3(1.,1.,0.)), f.x), f.y),
+             mix(mix(ch3_(i + vec3(0.,0.,1.)), ch3_(i + vec3(1.,0.,1.)), f.x), mix(ch3_(i + vec3(0.,1.,1.)), ch3_(i + vec3(1.,1.,1.)), f.x), f.y), f.z); }
+float cs_(float v, float t){ return smoothstep(t - 0.035, t + 0.035, v); }
+vec3 camoCol(float id, vec3 p, float sd) {
+  p += vec3(sd*17.3, sd*5.1, sd*11.7); float fab = 0.93 + 0.14*cvn_(p*55.);
+  vec3 c;
+  if (id < 1.5) { c = mix(${a1}, ${a3}, cvn_(p*3.)*0.35); }
+  else if (id < 2.5) { float t = (cvn_(p*8.) + cvn_(p*19.)*0.5)/1.5; c = ${b0}; c = mix(c, ${b1}, cs_(t, 0.6)); c = mix(c, ${b2}, 1. - cs_(t, 0.37)); c = mix(c, ${b3}, cs_(cvn_(p*34. + 3.), 0.8)); }
+  else if (id < 3.5) { c = ${c0}; c = mix(c, ${c1}, cs_(cvn_(p*vec3(4.5, 7.5, 4.5) + 0.3), 0.52)); c = mix(c, ${c2}, cs_(cvn_(p*vec3(5.5, 8.5, 5.5) + 7.1), 0.62)); c = mix(c, ${c3}, cs_(cvn_(p*vec3(9., 14., 9.) + 3.3), 0.72)); }
+  else if (id < 4.5) { c = ${d0}; c = mix(c, ${d3}, cs_(cvn_(p*9.), 0.55)); c = mix(c, ${d1}, cs_(cvn_(p*24.), 0.66)); c = mix(c, ${d2}, cs_(cvn_(p*27. + 5.), 0.72)); c = mix(c, vec3(0.012), cs_(cvn_(p*31. + 9.), 0.8)); }
+  else if (id < 5.5) { float s = cvn_(p*vec3(2.5, 15., 2.5)) + 0.35*cvn_(p*vec3(12., 28., 12.)); c = ${e0}; c = mix(c, ${e1}, cs_(s, 0.8)); c = mix(c, ${e2}, 1. - cs_(s, 0.42)); c = mix(c, ${e3}, cs_(s, 1.0)); }
+  else if (id < 6.5) { c = ${f0}; c = mix(c, ${f1}, cs_(cvn_(p*vec3(6., 13., 6.)), 0.6)); c = mix(c, ${f2}, cs_(cvn_(p*vec3(14., 7., 14.) + 4.), 0.64)); c = mix(c, ${f3}, cs_(cvn_(p*30.), 0.82)); }
+  else { c = ${g0}; }
+  return c*fab;
+}`;
+}
 function soldierMaterial(base, uTime, depth) {
   base.onBeforeCompile = sh => {
     sh.uniforms.uTime = uTime;
     const prev = base.userData.prevCompile; if (prev) prev(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + SOLDIER_GLSL)
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position); vec3 dn_ = vec3(normal); soldierXf(transformed, dn_);' + (depth ? '' : ' vPC = partColor();'));
+      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position); vec3 dn_ = vec3(normal); soldierXf(transformed, dn_);' + (depth ? '' : ' vPC = partColor(); vPP = position;'));
     if (!depth) {
       sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(normal); { vec3 tp_ = vec3(position); soldierXf(tp_, objectNormal); }');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPC;').replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( diffuse*vPC, opacity );');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPC; varying vec4 vCm; varying vec3 vPP;\n' + camoGLSL())
+        .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec3 bc_ = vPC; if (vCm.x > 0.5) bc_ = mix(camoCol(vCm.x, vPP, vCm.w)*vCm.y, vPC, vCm.z);\nvec4 diffuseColor = vec4( diffuse*bc_, opacity );');
     }
   };
+  base.customProgramCacheKey = () => depth ? 'soldier-d' : 'soldier';
   return base;
 }
+// level of detail for soldier geometry (segments), set from the graphics preset before building
+let SOLDIER_LOD = 1;
+const sg = n => Math.max(4, Math.round(n * SOLDIER_LOD));
+// rounded box: soft edges and smooth normals instead of hard facets
+function rbox(w, h, d, x, y, z, r = 0.02, rz = 0, rx = 0) {
+  const sgm = SOLDIER_LOD < 0.9 ? 1 : 2, g = new THREE.BoxGeometry(w, h, d, sgm, sgm, sgm), P = g.attributes.position, N = g.attributes.normal;
+  r = Math.min(r, w / 2, h / 2, d / 2); const ix = w / 2 - r, iy = h / 2 - r, iz = d / 2 - r, v = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); c.set(clamp(v.x, -ix, ix), clamp(v.y, -iy, iy), clamp(v.z, -iz, iz)); v.sub(c); const l = v.length() || 1; v.divideScalar(l); P.setXYZ(i, c.x + v.x * r, c.y + v.y * r, c.z + v.z * r); N.setXYZ(i, v.x, v.y, v.z); }
+  if (rz) g.rotateZ(rz); if (rx) g.rotateX(rx); g.translate(x, y, z); return g;
+}
+function along(geo, a, b) { // orient a y-axis geometry from a to b
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A);
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize())); geo.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2); return geo;
+}
+const sph = (r, ws, hs, x, y, z, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, sg(ws), sg(hs)).scale(sx, sy, sz).translate(x, y, z);
 // ragdoll parts: 0 pelvis, 1 torso, 2 head, 3 L thigh, 4 L shin, 5 R thigh, 6 R shin, 7 arm-A upper, 8 arm-A fore, 9 arm-B upper, 10 arm-B fore
+// vk (variant key): 0 always; 10-15 headgear by id, 17 hair; 20-23 gear by id; 31-32 packs. The shader collapses what a man isn't wearing.
 function soldierBodyGeo() {
-  const P = [], add = (geo, bone, part, rag) => P.push({ geo, bone, part, rag });
+  const P = [], add = (geo, bone, part, rag, vk = 0) => P.push({ geo, bone, part, rag, vk });
+  const limb = (a, b, r0, r1, s) => limbGeo(a, b, r0, r1, sg(s));
   for (const s of [1, -1]) {
-    const z = 0.1 * s, bt = s > 0 ? 3 : 5, bs = s > 0 ? 4 : 6, rt = s > 0 ? 3 : 5, rs = s > 0 ? 4 : 6;
-    add(limbGeo([0, 0.95, z], [0.02, 0.5, z], 0.095, 0.075), bt, 0, rt);
-    add(limbGeo([0.02, 0.52, z], [0, 0.1, z], 0.072, 0.06), bs, 0, rs);
-    add(limbGeo([0.0, 0.2, z], [0, 0.08, z], 0.068, 0.07), bs, 7, rs); // gaiters
-    add(boxAt(0.27, 0.11, 0.115, 0.05, 0.055, z), bs, 6, rs);
+    const z = 0.1 * s, bt = s > 0 ? 3 : 5, bs = s > 0 ? 4 : 6;
+    add(limb([0, 0.96, z], [0.02, 0.5, z], 0.114, 0.086, 10), bt, 0, bt);
+    add(sph(0.085, 8, 6, 0.02, 0.5, z), bs, 0, bs);
+    add(limb([0.02, 0.52, z], [0, 0.15, z], 0.083, 0.064, 10), bs, 0, bs);
+    add(limb([0.0, 0.25, z], [0, 0.11, z], 0.078, 0.08, 10), bs, 7, bs);   // trousers bloused over the boot tops
+    add(rbox(0.27, 0.12, 0.112, 0.045, 0.06, z, 0.04), bs, 6, bs);          // ankle boot
+    add(rbox(0.1, 0.1, 0.1, -0.005, 0.15, z, 0.04), bs, 6, bs);
   }
-  add(boxAt(0.22, 0.2, 0.34, 0, 0.97, 0), 0, 0, 0);
-  add(boxAt(0.25, 0.06, 0.37, 0, 0.98, 0), 1, 3, 0); // belt
-  const torso = new THREE.CylinderGeometry(0.2, 0.17, 0.5, 8, 1); torso.scale(0.62, 1, 1); torso.translate(0, 1.2, 0); add(torso, 1, 0, 1);
-  add(boxAt(0.07, 0.16, 0.3, 0.12, 1.07, 0), 1, 3, 1);   // pouches
-  add(boxAt(0.05, 0.42, 0.06, 0.1, 1.2, 0.09, 0.08), 1, 3, 1); add(boxAt(0.05, 0.42, 0.06, 0.1, 1.2, -0.09, 0.08), 1, 3, 1); // straps
-  add(boxAt(0.17, 0.36, 0.3, -0.2, 1.2, 0), 1, 3, 1);    // pack
-  add(limbGeo([-0.2, 1.42, 0.17], [-0.2, 1.42, -0.17], 0.065, 0.065, 8), 1, 7, 1); // bedroll
-  add(boxAt(0.18, 0.11, 0.46, 0, 1.4, 0), 1, 0, 1);       // shoulders
-  add(limbGeo([0, 1.42, 0], [0.01, 1.52, 0], 0.05, 0.05, 6), 1, 1, 2);
-  const head = new THREE.SphereGeometry(0.1, 10, 8); head.scale(1, 1.12, 0.95); head.translate(0.015, 1.58, 0); add(head, 1, 1, 2);
-  const helm = new THREE.SphereGeometry(0.132, 12, 6, 0, TAU, 0, Math.PI * 0.52); helm.translate(0, 1.6, 0); add(helm, 1, 2, 2);
-  add(new THREE.CylinderGeometry(0.152, 0.156, 0.022, 12).translate(0, 1.6, 0), 1, 2, 2);
+  add(rbox(0.235, 0.22, 0.36, 0, 0.97, 0, 0.08), 0, 0, 0);
+  const torso = new THREE.CylinderGeometry(0.215, 0.185, 0.5, sg(14), 2); torso.scale(0.64, 1, 1); torso.translate(0, 1.2, 0); add(torso, 1, 0, 1);
+  add(rbox(0.2, 0.13, 0.46, 0, 1.39, 0, 0.06), 1, 0, 1);
+  add(new THREE.CylinderGeometry(0.07, 0.088, 0.05, sg(10), 1, true).translate(0.005, 1.44, 0), 1, 0, 1); // collar
+  add(limb([0, 1.43, 0], [0.01, 1.53, 0], 0.052, 0.05, 8), 1, 1, 2);
+  add(sph(0.1, 14, 10, 0.015, 1.585, 0, 1, 1.12, 0.94), 1, 1, 2);
+  add(rbox(0.03, 0.046, 0.028, 0.113, 1.574, 0, 0.012), 1, 1, 2);        // nose
+  for (const s of [1, -1]) add(sph(0.022, 6, 4, 0.01, 1.585, 0.095 * s, 0.5, 1, 0.9), 1, 1, 2);
+  // headgear
+  add(new THREE.SphereGeometry(0.136, sg(16), sg(7), 0, TAU, 0, Math.PI * 0.5).scale(1.06, 0.95, 1).translate(0.005, 1.6, 0), 1, 2, 2, 10); // M59/85
+  add(new THREE.CylinderGeometry(0.144, 0.162, 0.032, sg(16), 1, true).translate(0.005, 1.585, 0), 1, 2, 2, 10);
+  add(new THREE.SphereGeometry(0.14, sg(16), sg(8), 0, TAU, 0, Math.PI * 0.56).scale(1.04, 1, 1).translate(0, 1.586, 0), 1, 2, 2, 11);      // US M1
+  add(new THREE.TorusGeometry(0.139, 0.011, 4, sg(18)).rotateX(Math.PI / 2).translate(0, 1.56, 0), 1, 2, 2, 11);
+  add(rbox(0.25, 0.075, 0.12, 0.0, 1.668, 0, 0.032), 1, 2, 2, 12);                                                                         // titovka
+  add(rbox(0.235, 0.02, 0.02, 0, 1.706, 0, 0.008), 1, 2, 2, 12); add(rbox(0.012, 0.026, 0.026, 0.126, 1.672, 0, 0.005), 1, 8, 2, 12);
+  add(sph(0.13, 14, 6, 0, 0, 0, 1, 0.3, 1).rotateX(0.2).translate(0.0, 1.668, -0.018), 1, 2, 2, 13);                                      // beret
+  add(new THREE.CylinderGeometry(0.104, 0.104, 0.024, sg(14), 1, true).translate(0.012, 1.642, 0), 1, 2, 2, 13);
+  add(new THREE.CylinderGeometry(0.107, 0.104, 0.05, sg(14), 1, true).translate(0.015, 1.625, 0), 1, 2, 2, 14);                           // bandana
+  add(new THREE.SphereGeometry(0.105, sg(12), sg(5), 0, TAU, 0, Math.PI * 0.42).scale(1, 0.96, 0.95).translate(0.012, 1.6, 0), 1, 2, 2, 14);
+  add(rbox(0.07, 0.02, 0.045, -0.115, 1.6, 0, 0.008, 0.7), 1, 2, 2, 14);
+  add(new THREE.SphereGeometry(0.109, sg(12), sg(7), 0, TAU, 0, Math.PI * 0.55).scale(1, 1.1, 0.96).translate(0.012, 1.595, 0), 1, 2, 2, 15); // knit cap
+  add(new THREE.CylinderGeometry(0.112, 0.112, 0.036, sg(12), 1, true).translate(0.012, 1.6, 0), 1, 2, 2, 15);
+  add(new THREE.SphereGeometry(0.105, sg(12), sg(6), 0, TAU, 0, Math.PI * 0.47).scale(1, 1.09, 0.96).translate(0.0, 1.596, 0), 1, 9, 2, 17); // hair
+  // load-bearing gear
+  add(rbox(0.255, 0.056, 0.375, 0, 0.99, 0, 0.022), 1, 10, 0, 20);                                       // M70: leather belt
+  add(rbox(0.024, 0.03, 0.06, 0.13, 0.99, 0, 0.006), 1, 4, 0, 20);
+  for (const s of [1, -1]) {
+    add(rbox(0.03, 0.42, 0.045, 0.104, 1.2, 0.08 * s, 0.01, 0.08), 1, 10, 1, 20);
+    add(rbox(0.03, 0.42, 0.045, -0.108, 1.2, 0.07 * s, 0.01, -0.08), 1, 10, 1, 20);
+    add(rbox(0.066, 0.14, 0.1, 0.13, 1.06, 0.09 * s, 0.022), 1, 3, 1, 20);                              // three-magazine pouches
+  }
+  add(rbox(0.12, 0.17, 0.075, 0.02, 0.9, 0.205, 0.03), 1, 3, 0, 20);                                      // M1 gas-mask bag, left hip
+  add(new THREE.CylinderGeometry(0.046, 0.046, 0.13, sg(8)).translate(-0.1, 0.93, -0.16), 1, 3, 0, 20);  // canteen
+  add(rbox(0.072, 0.2, 0.3, 0.125, 1.17, 0, 0.026), 1, 3, 1, 21);                                         // Type 56 chest rig
+  for (let k = -1; k <= 1; k++) add(rbox(0.03, 0.11, 0.078, 0.165, 1.2, k * 0.085, 0.012), 1, 3, 1, 21);
+  for (const s of [1, -1]) { add(rbox(0.06, 0.1, 0.06, 0.11, 1.13, 0.175 * s, 0.02), 1, 3, 1, 21); add(rbox(0.24, 0.03, 0.04, 0, 1.43, 0.09 * s, 0.012), 1, 3, 1, 21); add(rbox(0.03, 0.36, 0.04, -0.11, 1.25, 0.07 * s, 0.01), 1, 3, 1, 21); }
+  add(rbox(0.25, 0.046, 0.37, 0, 0.99, 0, 0.016), 1, 10, 0, 22);                                         // belt + bandolier
+  add(rbox(0.03, 0.5, 0.062, 0.116, 1.19, 0, 0.012, 0, 0.62), 1, 3, 1, 22); add(rbox(0.03, 0.5, 0.062, -0.116, 1.19, 0, 0.012, 0, -0.62), 1, 3, 1, 22);
+  add(rbox(0.052, 0.1, 0.09, 0.122, 1.02, -0.1, 0.02), 1, 3, 1, 22);
+  // packs
+  add(rbox(0.16, 0.34, 0.3, -0.2, 1.2, 0, 0.055), 1, 3, 1, 31);                                          // M77 rucksack
+  add(limb([-0.2, 1.43, 0.18], [-0.2, 1.43, -0.18], 0.066, 0.066, 10), 1, 7, 1, 31);
+  add(rbox(0.04, 0.12, 0.28, -0.275, 1.3, 0, 0.02), 1, 3, 1, 31);
+  add(rbox(0.07, 0.16, 0.2, -0.07, 0.93, -0.205, 0.035), 1, 3, 0, 32);                                   // haversack
+  add(rbox(0.024, 0.52, 0.04, 0.116, 1.2, 0, 0.01, 0, -0.6), 1, 3, 1, 32);
   // arms holding the weapon (shouldered pose, rotated by the shader)
-  add(limbGeo([0, 1.41, -0.2], [0.1, 1.2, -0.24], 0.06, 0.052), 2, 0, 7); add(limbGeo([0.1, 1.2, -0.24], [0.26, 1.33, -0.12], 0.05, 0.042), 2, 0, 8);
-  add(boxAt(0.08, 0.06, 0.06, 0.28, 1.34, -0.11), 2, 1, 8);
-  add(limbGeo([0, 1.41, 0.2], [0.17, 1.2, 0.17], 0.06, 0.052), 2, 0, 9); add(limbGeo([0.17, 1.2, 0.17], [0.46, 1.34, -0.07], 0.05, 0.042), 2, 0, 10);
-  add(boxAt(0.08, 0.06, 0.06, 0.48, 1.35, -0.08), 2, 1, 10);
-  return mergeTagged(P, ['bone', 'part', 'rag']);
+  for (const [s, ru, rf] of [[-1, 7, 8], [1, 9, 10]]) add(sph(0.074, 8, 6, 0, 1.405, 0.2 * s), 2, 0, ru);
+  add(limb([0, 1.41, -0.2], [0.1, 1.2, -0.24], 0.07, 0.06, 9), 2, 0, 7); add(sph(0.053, 7, 5, 0.1, 1.2, -0.24), 2, 0, 8);
+  add(limb([0.1, 1.2, -0.24], [0.26, 1.33, -0.12], 0.059, 0.048, 9), 2, 0, 8); add(rbox(0.085, 0.06, 0.06, 0.285, 1.34, -0.11, 0.024), 2, 1, 8);
+  add(limb([0, 1.41, 0.2], [0.17, 1.2, 0.17], 0.07, 0.06, 9), 2, 0, 9); add(sph(0.053, 7, 5, 0.17, 1.2, 0.17), 2, 0, 10);
+  add(limb([0.17, 1.2, 0.17], [0.46, 1.34, -0.07], 0.059, 0.048, 9), 2, 0, 10); add(rbox(0.085, 0.06, 0.06, 0.485, 1.35, -0.08, 0.024), 2, 1, 10);
+  return mergeTagged(P, ['bone', 'part', 'rag', 'vk']);
 }
 // split the body into rigid ragdoll pieces (still in rest-pose model space, unskinned)
 function ragPartGeos() {
   const g = soldierBodyGeo(), rag = g.attributes.rag.array, idx = g.index.array, out = [];
   for (let k = 0; k < 11; k++) {
-    const map = new Map(), pos = [], nor = [], prt = [], ind = [], P = g.attributes.position.array, N = g.attributes.normal.array, PT = g.attributes.part.array;
+    const map = new Map(), pos = [], nor = [], prt = [], vks = [], ind = [], P = g.attributes.position.array, N = g.attributes.normal.array, PT = g.attributes.part.array, VK = g.attributes.vk.array;
     for (let t = 0; t < idx.length; t += 3) {
       if (rag[idx[t]] !== k) continue;
-      for (let e = 0; e < 3; e++) { const v = idx[t + e]; let n = map.get(v); if (n === undefined) { n = map.size; map.set(v, n); pos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); nor.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]); prt.push(PT[v]); } ind.push(n); }
+      for (let e = 0; e < 3; e++) { const v = idx[t + e]; let n = map.get(v); if (n === undefined) { n = map.size; map.set(v, n); pos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); nor.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]); prt.push(PT[v]); vks.push(VK[v]); } ind.push(n); }
     }
     const q = new THREE.BufferGeometry();
     q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    q.setAttribute('part', new THREE.Float32BufferAttribute(prt, 1)); q.setAttribute('bone', new THREE.Float32BufferAttribute(new Array(prt.length).fill(-1), 1));
+    q.setAttribute('part', new THREE.Float32BufferAttribute(prt, 1)); q.setAttribute('vk', new THREE.Float32BufferAttribute(vks, 1)); q.setAttribute('bone', new THREE.Float32BufferAttribute(new Array(prt.length).fill(-1), 1));
     q.setIndex(ind); out.push(q);
   }
   return out;
 }
+// weapons, modelled on the real guns (parts: 3 olive canvas/fibreglass, 4 blued steel, 5 wood)
+const SOLDIER_KINDS = ['m70ab2', 'm70b1', 'sks', 'mauser', 'rpk', 'pkm', 'mg42', 'm76', 'pistol', 'zolja', 'rpg7', 'osa', 'radio', 'mortar'];
 function weaponGeo(kind) {
-  const P = [], add = (geo, bone, part) => P.push({ geo, bone, part }), y = 1.4, z = -0.1;
-  if (kind === 'rifle') {
-    add(boxAt(0.24, 0.075, 0.045, 0.07, y - 0.02, z), 2, 5); add(boxAt(0.28, 0.07, 0.05, 0.33, y, z), 2, 4); add(boxAt(0.2, 0.06, 0.055, 0.56, y, z), 2, 5);
-    add(limbGeo([0.62, y + 0.01, z], [0.95, y + 0.01, z], 0.013, 0.012, 5), 2, 4); add(boxAt(0.055, 0.17, 0.04, 0.42, y - 0.1, z, 0.35), 2, 4);
-  } else if (kind === 'mg') {
-    add(boxAt(0.26, 0.09, 0.05, 0.06, y - 0.02, z), 2, 5); add(boxAt(0.42, 0.09, 0.06, 0.38, y, z), 2, 4); add(boxAt(0.12, 0.12, 0.1, 0.36, y - 0.1, z), 2, 4);
-    add(limbGeo([0.58, y + 0.02, z], [1.15, y + 0.02, z], 0.02, 0.018, 6), 2, 4); add(limbGeo([0.9, y, z], [1.0, y - 0.32, z + 0.06], 0.008, 0.008, 4), 2, 4); add(limbGeo([0.9, y, z], [1.0, y - 0.32, z - 0.06], 0.008, 0.008, 4), 2, 4);
-  } else if (kind === 'sniper') {
-    add(boxAt(0.28, 0.08, 0.045, 0.06, y - 0.02, z), 2, 5); add(boxAt(0.3, 0.07, 0.05, 0.34, y, z), 2, 4); add(boxAt(0.26, 0.06, 0.05, 0.6, y, z), 2, 5);
-    add(limbGeo([0.7, y + 0.01, z], [1.12, y + 0.01, z], 0.013, 0.011, 5), 2, 4); add(limbGeo([0.22, y + 0.08, z], [0.48, y + 0.08, z], 0.025, 0.028, 8), 2, 4);
-  } else if (kind === 'tube') { // RPG / Osa carried across the back
-    add(limbGeo([-0.25, 0.95, 0.12], [-0.22, 1.85, -0.16], 0.05, 0.05, 8), 1, 7); add(limbGeo([-0.22, 1.85, -0.16], [-0.21, 1.98, -0.2], 0.065, 0.04, 8), 1, 4);
-  } else if (kind === 'radio') {
-    add(boxAt(0.14, 0.3, 0.26, -0.33, 1.22, 0), 1, 7); add(limbGeo([-0.36, 1.36, 0.08], [-0.42, 2.55, 0.1], 0.008, 0.004, 3), 1, 4);
+  const P = [], y = 1.4, z = -0.1, add = (geo, part, bone = 2) => P.push({ geo, bone, part });
+  const cyl = (a, b, r0, r1, s = 7) => limbGeo(a, b, r0, r1, sg(s));
+  const bipod = (x) => { add(cyl([x, y - 0.01, z], [x + 0.1, y - 0.3, z + 0.06], 0.007, 0.006, 4), 4); add(cyl([x, y - 0.01, z], [x + 0.1, y - 0.3, z - 0.06], 0.007, 0.006, 4), 4); };
+  const ak = (stock, bEnd = 0.84, longMag = false) => {
+    add(rbox(0.27, 0.06, 0.042, 0.19, y, z, 0.012), 4); add(rbox(0.25, 0.022, 0.044, 0.19, y + 0.036, z, 0.01), 4);
+    add(rbox(0.045, 0.1, 0.034, 0.1, y - 0.07, z, 0.014, -0.35), 5);
+    const ml = longMag ? 1.25 : 1; add(rbox(0.042, 0.16 * ml, 0.03, 0.27, y - 0.1 * ml, z, 0.012, 0.42), 4); add(rbox(0.042, 0.09 * ml, 0.03, 0.31 + 0.02 * (ml - 1), y - 0.2 * ml, z, 0.012, 0.75), 4);
+    add(rbox(0.2, 0.054, 0.05, 0.43, y - 0.004, z, 0.018), 5); add(rbox(0.16, 0.032, 0.04, 0.42, y + 0.04, z, 0.014), 5);
+    add(cyl([0.33, y + 0.004, z], [bEnd, y + 0.004, z], 0.012 * (bEnd > 0.9 ? 1.25 : 1), 0.011, 6), 4);
+    add(rbox(0.036, 0.05, 0.03, 0.56, y + 0.02, z, 0.008), 4); add(rbox(0.03, 0.05, 0.024, bEnd - 0.1, y + 0.02, z, 0.008), 4);
+    add(cyl([bEnd, y + 0.004, z], [bEnd + 0.06, y + 0.004, z], 0.016, 0.016, 6), 4);
+    if (stock === 'fold') { for (const s of [1, -1]) add(rbox(0.26, 0.012, 0.012, 0, y - 0.01, z + 0.018 * s, 0.005), 4); add(rbox(0.03, 0.09, 0.046, -0.12, y - 0.02, z, 0.012), 4); add(rbox(0.012, 0.06, 0.012, 0.565, y + 0.07, z, 0.004), 4); }
+    else add(rbox(0.27, 0.075, 0.044, 0, y - 0.028, z, 0.022, -0.1), 5);
+  };
+  if (kind === 'm70ab2') ak('fold');
+  else if (kind === 'm70b1') ak('wood');
+  else if (kind === 'rpk') { ak('wood', 1.0, true); bipod(0.86); }
+  else if (kind === 'sks') {
+    add(rbox(0.64, 0.058, 0.044, 0.19, y - 0.015, z, 0.02), 5); add(rbox(0.16, 0.085, 0.044, -0.07, y - 0.03, z, 0.025, -0.12), 5);
+    add(rbox(0.2, 0.05, 0.04, 0.13, y + 0.03, z, 0.012), 4); add(rbox(0.07, 0.05, 0.03, 0.18, y - 0.055, z, 0.01), 4); add(rbox(0.18, 0.025, 0.035, 0.42, y + 0.036, z, 0.01), 5);
+    add(cyl([0.48, y + 0.01, z], [0.88, y + 0.01, z], 0.012, 0.011, 6), 4); add(cyl([0.86, y + 0.01, z], [0.98, y + 0.01, z], 0.016, 0.016, 7), 4); // M59/66 grenade spigot
+    add(rbox(0.3, 0.012, 0.009, 0.66, y - 0.025, z, 0.004), 4);
+  } else if (kind === 'mauser') {
+    add(rbox(0.72, 0.056, 0.044, 0.2, y - 0.012, z, 0.02), 5); add(rbox(0.16, 0.085, 0.044, -0.08, y - 0.03, z, 0.025, -0.12), 5);
+    add(rbox(0.18, 0.04, 0.04, 0.11, y + 0.03, z, 0.012), 4); add(cyl([0.55, y + 0.01, z], [0.98, y + 0.01, z], 0.012, 0.011, 6), 4);
+    add(cyl([0.08, y + 0.03, z], [0.08, y + 0.02, z - 0.07], 0.006, 0.006, 4), 4); add(sph(0.014, 5, 4, 0.08, y + 0.02, z - 0.075), 4);
+    add(rbox(0.02, 0.06, 0.05, 0.5, y, z, 0.006), 4);
+  } else if (kind === 'pkm') {
+    for (const dy of [0.02, -0.04]) add(rbox(0.22, 0.015, 0.03, -0.02, y + dy, z, 0.006), 4); add(rbox(0.026, 0.085, 0.04, -0.13, y - 0.01, z, 0.01), 4);
+    add(rbox(0.3, 0.07, 0.05, 0.22, y, z, 0.014), 4); add(rbox(0.045, 0.1, 0.034, 0.12, y - 0.07, z, 0.014, -0.35), 5);
+    add(rbox(0.12, 0.1, 0.07, 0.22, y - 0.1, z - 0.06, 0.016), 3); // 100-round belt box
+    add(cyl([0.37, y + 0.01, z], [1.12, y + 0.01, z], 0.015, 0.013, 7), 4); add(cyl([0.37, y - 0.025, z], [0.7, y - 0.025, z], 0.011, 0.011, 5), 4);
+    add(cyl([1.12, y + 0.01, z], [1.19, y + 0.01, z], 0.018, 0.018, 6), 4); add(rbox(0.1, 0.02, 0.02, 0.42, y + 0.06, z, 0.008), 4); bipod(0.66);
+  } else if (kind === 'mg42') {
+    add(rbox(0.22, 0.075, 0.045, -0.04, y - 0.02, z, 0.022, -0.06), 5); add(rbox(0.32, 0.068, 0.052, 0.2, y, z, 0.014), 4); add(rbox(0.045, 0.1, 0.034, 0.1, y - 0.07, z, 0.014, -0.3), 4);
+    add(cyl([0.36, y + 0.008, z], [0.86, y + 0.008, z], 0.022, 0.022, 8), 4); add(cyl([0.86, y + 0.008, z], [0.94, y + 0.008, z], 0.026, 0.02, 7), 4);
+    add(rbox(0.035, 0.13, 0.02, 0.2, y - 0.08, z + 0.045, 0.006, 0.3), 3); bipod(0.8);
+  } else if (kind === 'm76') {
+    add(rbox(0.6, 0.06, 0.046, 0.16, y - 0.015, z, 0.02), 5); add(rbox(0.16, 0.1, 0.046, -0.08, y - 0.035, z, 0.03, -0.12), 5);
+    add(rbox(0.22, 0.05, 0.042, 0.16, y + 0.025, z, 0.012), 4); add(rbox(0.045, 0.08, 0.03, 0.22, y - 0.07, z, 0.01, 0.2), 4);
+    add(cyl([0.45, y + 0.01, z], [1.05, y + 0.01, z], 0.013, 0.011, 6), 4);
+    add(cyl([0.06, y + 0.09, z], [0.36, y + 0.09, z], 0.018, 0.018, 8), 4); add(cyl([0.03, y + 0.09, z], [0.08, y + 0.09, z], 0.024, 0.02, 8), 4); add(cyl([0.33, y + 0.09, z], [0.4, y + 0.09, z], 0.02, 0.026, 8), 4);
+    for (const x of [0.12, 0.3]) add(rbox(0.02, 0.05, 0.02, x, y + 0.055, z, 0.005), 4);
+  } else if (kind === 'pistol') {
+    add(rbox(0.13, 0.03, 0.024, 0.53, 1.37, -0.08, 0.008), 4); add(rbox(0.03, 0.07, 0.022, 0.49, 1.34, -0.08, 0.008, -0.25), 4);
+    add(rbox(0.05, 0.1, 0.06, 0.13, 0.95, -0.2, 0.015), 10, 1); // holster
+  } else if (kind === 'zolja') { // M80 Zolja, slung
+    add(cyl([-0.25, 0.95, 0.12], [-0.23, 1.78, -0.13], 0.034, 0.034, 9), 3, 1); add(cyl([-0.23, 1.76, -0.125], [-0.228, 1.8, -0.137], 0.037, 0.037, 9), 4, 1); add(cyl([-0.252, 0.93, 0.126], [-0.25, 0.97, 0.114], 0.037, 0.037, 9), 4, 1);
+  } else if (kind === 'rpg7') {
+    add(cyl([-0.26, 0.86, 0.13], [-0.23, 1.72, -0.15], 0.021, 0.021, 8), 4, 1); add(cyl([-0.252, 1.12, 0.05], [-0.244, 1.38, -0.03], 0.031, 0.031, 8), 5, 1);
+    add(cyl([-0.23, 1.72, -0.15], [-0.226, 1.8, -0.175], 0.03, 0.03, 8), 3, 1);
+    add(along(new THREE.ConeGeometry(0.046, 0.12, sg(9)).rotateX(Math.PI), [-0.226, 1.86, -0.195], [-0.224, 1.8, -0.177]), 3, 1);
+    add(along(new THREE.ConeGeometry(0.046, 0.15, sg(9)), [-0.224, 1.86, -0.195], [-0.219, 2.0, -0.24]), 3, 1);
+  } else if (kind === 'osa') { // M79 Osa
+    add(cyl([-0.27, 0.9, 0.12], [-0.24, 1.95, -0.18], 0.05, 0.05, 10), 3, 1); add(cyl([-0.272, 0.86, 0.13], [-0.27, 0.92, 0.115], 0.062, 0.055, 10), 4, 1);
+    add(rbox(0.06, 0.12, 0.05, -0.2, 1.42, -0.04, 0.012), 4, 1);
+  } else if (kind === 'radio') { // RUP-12 backpack set
+    add(rbox(0.13, 0.3, 0.26, -0.33, 1.22, 0, 0.03), 3, 1); add(cyl([-0.36, 1.36, 0.08], [-0.42, 2.55, 0.1], 0.008, 0.004, 3), 4, 1); add(rbox(0.03, 0.06, 0.06, -0.4, 1.32, 0.09, 0.01), 4, 1);
   } else if (kind === 'mortar') {
-    add(limbGeo([-0.3, 0.85, 0], [-0.26, 1.85, 0], 0.045, 0.045, 8), 1, 4); add(boxAt(0.3, 0.04, 0.3, -0.3, 0.86, 0), 1, 4);
+    add(cyl([-0.3, 0.85, 0], [-0.26, 1.85, 0], 0.045, 0.045, 8), 4, 1); add(rbox(0.3, 0.04, 0.3, -0.3, 0.86, 0, 0.01), 4, 1);
   }
-  return mergeTagged(P, ['bone', 'part']);
+  return mergeTagged(P, ['bone', 'part', 'vk']);
+}
+// what the renderer draws for a man's kit: shader key, gun model, back-carried launcher
+function kitDraw(kit) {
+  const m = kit && kit.model, gun = m === 'akm' ? 'm70b1' : m === 'mortarman' ? 'pistol' : SOLDIER_KINDS.includes(m) ? m : 'm70ab2';
+  return { K: kit ? kit.k : [1, 0, 0, 0], gun, atk: kit && kit.at ? kit.at : 'zolja' };
 }
 class SoldierCrowd {
-  constructor(scene, N, uTime, injectFog, ragN = 0) {
+  constructor(scene, N, uTime, injectFog, ragN = 0, lod = 1) {
+    SOLDIER_LOD = lod;
     this.N = N; this.uTime = uTime; this.meshes = {};
-    const geos = { body: soldierBodyGeo(), rifle: weaponGeo('rifle'), mg: weaponGeo('mg'), sniper: weaponGeo('sniper'), tube: weaponGeo('tube'), radio: weaponGeo('radio'), mortar: weaponGeo('mortar') };
+    const geos = { body: soldierBodyGeo() }; for (const k of SOLDIER_KINDS) geos[k] = weaponGeo(k);
     if (ragN) ragPartGeos().forEach((g, k) => geos['rag' + k] = g);
+    const cap = { body: N, m70ab2: Math.ceil(N * 0.7), m70b1: Math.ceil(N * 0.45) };
     for (const [k, geo] of Object.entries(geos)) {
-      const n = k.startsWith('rag') ? ragN : k === 'body' ? N : k === 'rifle' ? N : Math.ceil(N / 3);
-      const attrs = { aA: 4, aB: 4, aC: 4, aCol: 3, aHelm: 3 };
+      const n = k.startsWith('rag') ? ragN : cap[k] || Math.ceil(N / 4);
+      const attrs = { aA: 4, aB: 4, aC: 4, aK: 4, aCol: 3, aHelm: 3 };
       for (const [a, sz] of Object.entries(attrs)) geo.setAttribute(a, new THREE.InstancedBufferAttribute(new Float32Array(n * sz), sz).setUsage(THREE.DynamicDrawUsage));
-      const mat = injectFog(new THREE.MeshStandardMaterial({ roughness: k === 'body' ? 0.9 : 0.55, metalness: k === 'body' ? 0 : 0.2 }));
+      const mat = injectFog(new THREE.MeshStandardMaterial({ roughness: k === 'body' || k.startsWith('rag') ? 0.88 : 0.55, metalness: k === 'body' || k.startsWith('rag') ? 0 : 0.2 }));
       mat.userData.prevCompile = mat.onBeforeCompile; soldierMaterial(mat, uTime, false);
-      const im = new THREE.InstancedMesh(geo, mat, n); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+      const im = new THREE.InstancedMesh(geo, mat, n); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; im.visible = false;
       im.customDepthMaterial = soldierMaterial(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), uTime, true);
       scene.add(im); this.meshes[k] = { im, n, c: 0, A: geo.attributes };
     }
     this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.V = new THREE.Vector3(); this.S = new THREE.Vector3(); this.Y = new THREE.Vector3(0, 1, 0);
+    this.K0 = [1, 0, 0, 0];
   }
   begin() { for (const k in this.meshes) this.meshes[k].c = 0; }
-  push(kind, x, h, y, face, sc, A, B, C, col, helm) {
-    const m = this.meshes[kind]; if (m.c >= m.n) return; const i = m.c++;
+  push(kind, x, h, y, face, sc, A, B, C, col, helm, K) {
+    const m = this.meshes[kind]; if (!m || m.c >= m.n) return; const i = m.c++;
     this.Q.setFromAxisAngle(this.Y, -face); this.V.set(x, h, y); this.S.set(sc, sc, sc);
     m.im.setMatrixAt(i, this.M.compose(this.V, this.Q, this.S));
-    const a = m.A; a.aA.array.set(A, i * 4); a.aB.array.set(B, i * 4); a.aC.array.set(C, i * 4);
-    a.aCol.array[i * 3] = col.r; a.aCol.array[i * 3 + 1] = col.g; a.aCol.array[i * 3 + 2] = col.b;
-    a.aHelm.array[i * 3] = helm.r; a.aHelm.array[i * 3 + 1] = helm.g; a.aHelm.array[i * 3 + 2] = helm.b;
+    this.attrs(m, i, A, B, C, col, helm, K);
   }
-  pushM(kind, e, A, B, C, col, helm) { // e: 16 column-major matrix elements
+  pushM(kind, e, A, B, C, col, helm, K) { // e: 16 column-major matrix elements
     const m = this.meshes[kind]; if (!m || m.c >= m.n) return; const i = m.c++;
     m.im.instanceMatrix.array.set(e, i * 16);
-    const a = m.A; a.aA.array.set(A, i * 4); a.aB.array.set(B, i * 4); a.aC.array.set(C, i * 4);
+    this.attrs(m, i, A, B, C, col, helm, K);
+  }
+  attrs(m, i, A, B, C, col, helm, K) {
+    const a = m.A; a.aA.array.set(A, i * 4); a.aB.array.set(B, i * 4); a.aC.array.set(C, i * 4); a.aK.array.set(K || this.K0, i * 4);
     a.aCol.array[i * 3] = col.r; a.aCol.array[i * 3 + 1] = col.g; a.aCol.array[i * 3 + 2] = col.b;
     a.aHelm.array[i * 3] = helm.r; a.aHelm.array[i * 3 + 1] = helm.g; a.aHelm.array[i * 3 + 2] = helm.b;
   }
   end() {
     for (const k in this.meshes) {
-      const m = this.meshes[k]; m.im.count = m.c; m.im.instanceMatrix.needsUpdate = true;
-      for (const a of ['aA', 'aB', 'aC', 'aCol', 'aHelm']) { const at = m.A[a]; at.needsUpdate = true; at.updateRange.offset = 0; at.updateRange.count = m.c * at.itemSize; }
+      const m = this.meshes[k]; m.im.count = m.c; m.im.visible = m.c > 0; if (!m.c) continue;
+      m.im.instanceMatrix.needsUpdate = true;
+      for (const a of ['aA', 'aB', 'aC', 'aK', 'aCol', 'aHelm']) { const at = m.A[a]; at.needsUpdate = true; at.updateRange.offset = 0; at.updateRange.count = m.c * at.itemSize; }
       m.im.instanceMatrix.updateRange.offset = 0; m.im.instanceMatrix.updateRange.count = m.c * 16;
     }
   }

@@ -81,6 +81,15 @@ const START_FORCE = {
   KTO: ['kto_militia', 'kto_militia', 'kto_assault', 'kto_mg', 'kto_tech'],
 };
 
+// battle sizes: command points, reserve tickets, and the force each side starts with
+const BATTLE_SIZE = { small: { cp: 450, tickets: 380, budget: 450 }, std: { cp: 700, tickets: 600, budget: 700 }, large: { cp: 1050, tickets: 900, budget: 1250 } };
+const START_EXTRA = { FNA: ['fna_rifle', 'fna_at', 'fna_t55'], KTO: ['kto_assault', 'kto_at', 'kto_t34'] };
+function startForce(f, size) {
+  const base = START_FORCE[f];
+  if (size === 'small') return [base[0], base[1], f === 'FNA' ? 'fna_mg' : 'kto_mg'];
+  if (size === 'large') return [...base, ...START_EXTRA[f]];
+  return base.slice();
+}
 const ARTY = {
   FNA: [
     { id: 'fna_120', name: 'M75 120mm mortars', cost: 220, cd: 60, delay: 7, rounds: 10, spread: 40, interval: 0.6, he: { r: 15, dmg: 130, pen: 15 }, desc: '10 rounds of 120mm, 40 m dispersion.' },

@@ -157,10 +157,10 @@ Object.assign(Renderer.prototype, {
     const cw = this.crowd, A = this.tA, B = this.tB, C = this.tC, age = this.g.time - b.t;
     A.fill(0); B.fill(0); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = st.blood * Math.min(1, 0.4 + age / 8);
     const M = rd.cache, E = this.ragE || (this.ragE = new Float32Array(16));
-    for (let k = 0; k < 11; k++) { if (rd.hidden & (1 << k)) continue; E.set(M.subarray(k * 16, k * 16 + 16)); cw.pushM('rag' + k, E, A, B, C, st.col, st.helm); }
+    for (let k = 0; k < 11; k++) { if (rd.hidden & (1 << k)) continue; E.set(M.subarray(k * 16, k * 16 + 16)); cw.pushM('rag' + k, E, A, B, C, st.col, st.helm, st.K); }
     E.set(M.subarray(16, 32)); // torso frame carries what is strapped to his back
-    if (b.at) cw.pushM('tube', E, A, B, C, st.col, st.helm);
-    if (b.sl) cw.pushM('radio', E, A, B, C, st.col, st.helm);
-    if (!st.noGun || true) cw.pushM(b.wk === 'mg' ? 'mg' : b.wk === 'sniper' ? 'sniper' : 'rifle', rd.wcache, A, B, C, st.col, st.helm);
+    if (b.at && st.atk) cw.pushM(st.atk, E, A, B, C, st.col, st.helm, st.K);
+    if (b.sl) cw.pushM('radio', E, A, B, C, st.col, st.helm, st.K);
+    cw.pushM(st.gun || 'm70ab2', rd.wcache, A, B, C, st.col, st.helm, st.K);
   },
 });

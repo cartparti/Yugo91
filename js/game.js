@@ -13,20 +13,38 @@ class Game {
     this.time = 0; this.squads = []; this.vehicles = []; this.units = [];
     this.proj = []; this.fx = []; this.tracers = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
     this.strikes = []; this.ghosts = new Map();
-    this.points = [700, 700]; this.tickets = [600, 600]; this.over = null;
+    const SZ = BATTLE_SIZE[opts.size] || BATTLE_SIZE.std; this.size = opts.size || 'std'; this.ins = opts.ins || 'line'; this.hour = opts.hour || 'noon';
+    this.points = [SZ.cp * (this.ins === 'advance' ? 1.15 : 1), SZ.cp]; this.tickets = [SZ.tickets, SZ.tickets]; this.over = null;
     this.cool = [{}, {}];
     this.visionT = 0; this.fogPolys = [];
     this.logs = [];
     this.ai = new AICommander(1, this.aiFaction, opts.diff);
     // starting forces
     const fac = [this.playerFaction, this.aiFaction];
-    for (const team of [0, 1]) START_FORCE[fac[team]].forEach((type, i) => {
-      const x = team === 0 ? 70 + (i % 2) * 30 : this.map.W - 70 - (i % 2) * 30;
-      const y = this.map.H * 0.3 + i * (this.map.H * 0.4 / START_FORCE[fac[team]].length);
-      this.spawn(team, type, x, y, false);
+    const forces = [opts.force && opts.force.length ? opts.force : startForce(fac[0], this.size), startForce(fac[1], this.size)];
+    for (const team of [0, 1]) forces[team].forEach((type, i) => {
+      const n = forces[team].length, adv = team === 0 && this.ins === 'advance';
+      const x = adv ? 22 + (i % 3) * 14 : team === 0 ? 70 + (i % 2) * 30 : this.map.W - 70 - (i % 2) * 30;
+      const y = this.map.H * (n > 6 ? 0.18 : 0.3) + i * (this.map.H * (n > 6 ? 0.64 : 0.4) / n);
+      const u = this.spawn(team, type, x, y, false);
+      if (adv) u.order(x + 70 + rand(0, 30), y + rand(-15, 15), 'move');
     });
+    // set-piece and infiltration battles open with a deployment phase: the clock waits while the player places his men
+    this.deploy = this.ins === 'setpiece' || this.ins === 'dawn' ? { zone: this.map.W * (this.ins === 'dawn' ? 0.4 : 0.27) } : null;
+    if (this.ins === 'dawn') { this.infilT = 100; for (const u of this.units) if (u.team === 0) { u.stealth0 = u.stealth; u.stealth *= 0.5; } }
     this.rebuildLists();
   }
+  // move a unit during the deployment phase: anywhere passable inside the zone
+  deployMove(u, x, y) {
+    if (!this.deploy || u.team !== 0) return false;
+    x = clamp(x, 12, this.deploy.zone - 6); y = clamp(y, 12, this.map.H - 12);
+    const mi = u.kind === 'veh' ? u.def.move : 'foot', pi = this.map.nearestPassable(this.map.idx(x, y), MOVE_IDX[mi]);
+    const nx = (pi % this.map.gw) * CS + CS / 2, ny = ((pi / this.map.gw) | 0) * CS + CS / 2; if (nx > this.deploy.zone) return false;
+    const dx = nx - u.x, dy = ny - u.y; u.x = nx; u.y = ny;
+    if (u.soldiers) for (const s of u.soldiers) { s.x += dx; s.y += dy; s.tx += dx; s.ty += dy; s.moving = false; }
+    if (u.path) u.path = null; if (u.stop) u.stop(); return true;
+  }
+  beginBattle() { if (!this.deploy) return; this.deploy = null; this.log('The battle has begun.', 0); }
   teamName(t) { return t === this.playerTeam ? FACTIONS[this.playerFaction].short : FACTIONS[this.aiFaction].short; }
   factionOf(t) { return t === 0 ? this.playerFaction : this.aiFaction; }
   log(msg, team) { this.logs.unshift({ msg, t: this.time, team }); if (this.logs.length > 8) this.logs.pop(); }
@@ -250,8 +268,9 @@ class Game {
   sound(kind, x, y, force) { if (this.onSound) this.onSound(kind, x, y, force); }
   // ---------- main update ----------
   update(dt) {
-    if (this.over) return;
+    if (this.over || this.deploy) return;
     this.time += dt;
+    if (this.infilT && this.time > this.infilT) { this.infilT = 0; for (const u of this.units) if (u.stealth0) u.stealth = u.stealth0; this.log('First light is gone. The enemy can see you as well as you see him.', 0); }
     // economy
     const owned = [0, 0]; for (const f of this.map.flags) if (f.owner >= 0) owned[f.owner]++;
     const mult = [1, [0.75, 1, 1.35][this.diff]];

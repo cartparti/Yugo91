@@ -31,9 +31,9 @@ function lumpy(geo, amt, seed) {
 // graphics presets: pixel ratio cap, shadow map size, soft shadows, antialias, forest density
 // post: HDR post chain; ao: screen-space ambient occlusion; grass: density of near-camera grass; lights: dynamic light pool
 const GFX = {
-  low: { pr: 1, shadow: 1024, soft: false, aa: false, trees: 0.45, post: false, ao: false, grass: 0, lights: 0 },
-  medium: { pr: 1.25, shadow: 2048, soft: false, aa: false, trees: 0.75, post: true, ao: true, aoHalf: true, aoSamples: 8, grass: 0.55, lights: 2 },
-  high: { pr: 1.5, shadow: 4096, soft: true, aa: false, trees: 1, post: true, ao: true, aoHalf: true, aoSamples: 12, grass: 1, lights: 4 },
+  low: { pr: 1, shadow: 1024, soft: false, aa: false, trees: 0.5, post: false, ao: false, grass: 0, lights: 1, fx: 1600, minScale: 0.6, soldierLod: 0.6 },
+  medium: { pr: 1.25, shadow: 2048, soft: false, aa: false, trees: 0.75, post: true, ao: false, grass: 0.45, lights: 2, fx: 3000, minScale: 0.65, soldierLod: 0.8 },
+  high: { pr: 1.5, shadow: 4096, soft: true, aa: false, trees: 1, post: true, ao: true, aoHalf: true, aoSamples: 12, grass: 1, lights: 4, fx: 4600, minScale: 0.7 },
 };
 
 class Renderer {
@@ -51,10 +51,14 @@ class Renderer {
     // camera state
     this.cam = { x: 230, y: m.H / 2, z: 1 }; this.dist = 420; this.yaw = Math.PI * 0.75; this.yawT = this.yaw; this.pitch = 0.92; this.shake = 0;
     // lights
-    this.sunDir = new THREE.Vector3(-0.55, 0.62, -0.5).normalize();
+    // hour of the battle: sun height and colour (the player is always in the west)
+    const HR = { morning: { d: [0.62, 0.36, -0.42], c: '#ffd2a0', i: 1.8, hz: '#c4bca4', hm: 0.26, ex: 0.95 }, noon: { d: [-0.55, 0.62, -0.5], c: '#ffe2b8', i: 2.1, hz: '#b8b29a', hm: 0.22, ex: 0.92 }, dusk: { d: [-0.7, 0.24, 0.45], c: '#ffae6a', i: 1.65, hz: '#a89074', hm: 0.18, ex: 1.0 } }[game.hour] || null;
+    const hr = HR || { d: [-0.55, 0.62, -0.5], c: '#ffe2b8', i: 2.1, hz: '#b8b29a', hm: 0.22, ex: 0.92 };
+    this.haze.set(hr.hz); this.scene.fog.color = this.haze; this.gl.toneMappingExposure = hr.ex; this.hourEx = hr.ex;
+    this.sunDir = new THREE.Vector3(...hr.d).normalize();
     this.scene.environment = buildSky(this.gl, this.sunDir);
-    this.hemi = new THREE.HemisphereLight('#cfdbe8', '#5e4a2c', 0.22); this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight('#ffe2b8', 2.1); this.sun.castShadow = true;
+    this.hemi = new THREE.HemisphereLight('#cfdbe8', '#5e4a2c', hr.hm); this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(hr.c, hr.i); this.sun.castShadow = true;
     if (this.q.post) { try { this.post = new Post(this.gl, this.q); } catch (e) { console.warn('post-processing unavailable', e); this.post = null; } }
     if (this.post) this.gl.toneMapping = THREE.NoToneMapping;
     this.sun.shadow.mapSize.set(this.q.shadow || 512, this.q.shadow || 512); this.sun.shadow.bias = -0.00025; this.sun.shadow.normalBias = this.q.shadow >= 4096 ? 0.12 : 0.3;
@@ -63,10 +67,11 @@ class Renderer {
     this.fog = document.createElement('canvas'); this.fog.width = m.W / 4; this.fog.height = m.H / 4; this.fctx = this.fog.getContext('2d');
     this.fctx.fillStyle = '#000'; this.fctx.fillRect(0, 0, this.fog.width, this.fog.height);
     this.fogTex = new THREE.CanvasTexture(this.fog); this.fogTex.minFilter = THREE.LinearFilter;
-    this.detailTex = canvasTex(256, 256, (c, w, h) => { const id = c.createImageData(w, h); const n = makeNoise(7); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = (n(x / 9, y / 9) * 0.5 + n(x / 3, y / 3) * 0.3 + Math.random() * 0.2) * 255; const o = (y * w + x) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = v; id.data[o + 3] = 255; } c.putImageData(id, 0, 0); }, true);
+    this.detailTex = canvasTex(256, 256, (c, w, h) => { const id = c.createImageData(w, h); const n = makeNoise(7); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = (n(x / 11, y / 11) * 0.55 + n(x / 4, y / 4) * 0.33 + n(x / 1.6, y / 1.6) * 0.12) * 255; const o = (y * w + x) * 4; id.data[o] = id.data[o + 1] = id.data[o + 2] = v; id.data[o + 3] = 255; } c.putImageData(id, 0, 0); }, true);
     this.detailTex.encoding = THREE.LinearEncoding;
+    this.leafTex = new THREE.CanvasTexture(seamlessNoiseCanvas(128, 41, 14, 3)); this.leafTex.wrapS = this.leafTex.wrapT = THREE.RepeatWrapping; this.leafTex.encoding = THREE.LinearEncoding;
     this.cloudTex = new THREE.CanvasTexture(seamlessNoiseCanvas(256, m.seed + 3, 48, 5)); this.cloudTex.wrapS = this.cloudTex.wrapT = THREE.RepeatWrapping;
-    this.fogU = { fogMap: { value: this.fogTex }, fogSize: { value: new THREE.Vector2(m.W, m.H) }, detailMap: { value: this.detailTex }, cloudMap: { value: this.cloudTex }, uTime: this.uTime };
+    this.fogU = { fogMap: { value: this.fogTex }, fogSize: { value: new THREE.Vector2(m.W, m.H) }, detailMap: { value: this.detailTex }, cloudMap: { value: this.cloudTex }, leafMap: { value: this.leafTex }, uTime: this.uTime, uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, uCutCam: { value: new THREE.Vector3() } };
     this.chimneys = [];
     this.buildTerrain();
     this.buildWater();
@@ -80,7 +85,7 @@ class Renderer {
     this.buildFx();
     this.buildSoldierMeshes();
     if (this.q.grass > 0) this.grass = new GrassField(this, this.q.grass);
-    this.vehMeshes = new Map(); this.wreckMeshes = new Map();
+    this.vehMeshes = new Map(); this.wreckMeshes = new Map(); this.rsMode = loadPref('rs') || 'auto'; this.rscale = this.rsMode === 'perf' ? 0.7 : 1; this.autoRes = this.rsMode === 'auto'; this.ftAvg = 16; this.rsT = 3; this.noShake = loadPref('shake') === '0'; this.fpsCap = +(loadPref('fps') || 60);
     this.decalN = 0; this.texDirty = false; this.texT = 0;
     game.onRepaint = r => this.onRepaint(r);
     this.time = 0;
@@ -94,11 +99,13 @@ class Renderer {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fwp_ = vec4(transformed,1.0);\n#ifdef USE_INSTANCING\nfwp_ = instanceMatrix*fwp_;\n#endif\nvFwp=(modelMatrix*fwp_).xyz;');
       if (wind) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = vec3(position); { vec3 wp_ = (instanceMatrix*vec4(0.,0.,0.,1.)).xyz; float hh_ = max(position.y + 0.7, 0.0);
         float gust_ = sin(uTime*0.45 + wp_.x*0.012)*0.5 + 0.7; transformed.x += (sin(uTime*1.25 + wp_.x*0.05 + wp_.z*0.03)*0.03*gust_ + sin(uTime*4.7 + position.y*3.0 + position.z*2.0 + wp_.z)*0.008)*hh_; transformed.z += (cos(uTime*1.05 + wp_.z*0.05)*0.022*gust_ + cos(uTime*5.3 + position.x*3.0)*0.006)*hh_; }`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFwp; uniform sampler2D fogMap; uniform sampler2D detailMap; uniform vec2 fogSize; uniform sampler2D cloudMap; uniform float uTime;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\n' + (detail ? 'float dt_ = texture2D(detailMap, vFwp.xz/3.5).r*0.6 + texture2D(detailMap, vFwp.xz/23.0).r*0.4; diffuseColor.rgb *= 0.62 + dt_*0.76;' : ''))
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFwp; uniform sampler2D fogMap; uniform sampler2D detailMap; uniform vec2 fogSize; uniform sampler2D cloudMap; uniform float uTime; uniform vec4 uCut; uniform vec3 uCutCam; uniform sampler2D leafMap;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + (wind ? `if (uCut.w > 0.0 && vFwp.y > uCut.y + 1.0) { vec3 ab_ = uCutCam - uCut.xyz; float t_ = clamp(dot(vFwp - uCut.xyz, ab_)/dot(ab_, ab_), 0.0, 1.0); float d_ = length(vFwp - uCut.xyz - ab_*t_); float k_ = 1.0 - smoothstep(uCut.w*0.5, uCut.w, d_);
+          float bay_ = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y)*2.0, 4.0)*0.25 + mod(floor(gl_FragCoord.y*0.5), 2.0)*0.125; if (bay_ < k_*0.92) discard; }` : ''))
+        .replace('#include <map_fragment>', '#include <map_fragment>\n' + (detail ? 'float dt_ = texture2D(detailMap, vFwp.xz/3.5).r*0.6 + texture2D(detailMap, vFwp.xz/23.0).r*0.4; diffuseColor.rgb *= 0.72 + dt_*0.56;' : ''))
 .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + (cards ? 'normal *= faceDirection;' : ''))
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (detail ? `{ float h0_ = texture2D(detailMap, vFwp.xz/4.0).r*0.4 + texture2D(detailMap, vFwp.xz/13.0).r*0.6; vec3 dpx_ = dFdx(-vViewPosition), dpy_ = dFdy(-vViewPosition); float dhx_ = dFdx(h0_), dhy_ = dFdy(h0_);
-          vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*0.22; normal = normalize(abs(det_)*normal - gr_); }` : ''))
+          vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*0.15; normal = normalize(abs(det_)*normal - gr_); }` : ''))
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat cl_ = texture2D(cloudMap, vFwp.xz/1100.0 + vec2(uTime*0.0035, -uTime*0.0014)).r; gl_FragColor.rgb *= mix(1.0, 0.66, smoothstep(0.46, 0.7, cl_));\nfloat fv_ = texture2D(fogMap, vFwp.xz/fogSize).a; vec3 gy_ = vec3(dot(gl_FragColor.rgb, vec3(.3,.59,.11))); gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(gl_FragColor.rgb, gy_, 0.55)*0.62, fv_);');
     };
     return mat;
@@ -168,36 +175,31 @@ class Renderer {
       } else if ((t === T.GRASS || t === T.FIELD) && r() < 0.0035) trees.push({ x: x + r() * CS, y: y + r() * CS, s: 1 + r() * 0.4, kind: 'oak', cell: -1, hue: r() });
     }
     // geometries
-    // crowns: a dense inner volume wrapped in alpha-tested leaf cards whose normals point out of the crown (soft, volumetric light)
-    const leafTex = canvasTex(512, 512, (c, w, h) => {
-      c.clearRect(0, 0, w, h);
-      for (let f = 0; f < 4; f++) {
-        const ox = (f % 2) * 256 + 128, oy = Math.floor(f / 2) * 256 + 128, full = f === 3;
-        if (full) { c.fillStyle = '#8a8a8a'; c.fillRect(ox - 128, oy - 128, 256, 256); }
-        for (let i = 0; i < (full ? 900 : 420); i++) {
-          const a = Math.random() * TAU, d = full ? Math.random() * 180 : Math.pow(Math.random(), 0.7) * 108, x = ox + Math.cos(a) * d, y = oy + Math.sin(a) * d;
-          if (full && (Math.abs(x - ox) > 126 || Math.abs(y - oy) > 126)) continue;
-          const l = 95 + Math.random() * 160 | 0, s0 = 5 + Math.random() * 8; c.fillStyle = `rgb(${l},${l},${l})`;
-          c.save(); c.translate(x, y); c.rotate(Math.random() * TAU); c.beginPath(); c.ellipse(0, 0, s0, s0 * 0.55, 0, 0, TAU); c.fill(); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-s0, -0.6, s0 * 2, 1.2); c.restore();
+        // crowns: a few overlapping lobes with normals bent out from the crown centre, so the canopy shades soft and round
+    // (no faceting, no alpha-tested cards: cheaper on phones and cleaner up close)
+    const crownGeo = (() => {
+      const lobes = [[0, 0, 0, 0.8, 1], [0.32, 0.22, -0.2, 0.5, 0], [-0.3, 0.14, 0.26, 0.48, 0], [0.05, -0.28, 0.3, 0.42, 0]];
+      const pos = [], nor = [], idx = [], col = []; let off = 0; const nz = makeNoise(41);
+      for (const [lx, ly, lz, lr, det] of lobes) {
+        const g = new THREE.IcosahedronGeometry(lr, det), P = g.attributes.position;
+        for (let i = 0; i < P.count; i++) {
+          let x = P.getX(i), y = P.getY(i), z = P.getZ(i); const k = 1 + (nz(x * 2.1 + lx * 5 + 3, y * 2.1 + z * 1.7) - 0.5) * 0.28; x *= k; y *= k * 0.92; z *= k;
+          const px = x + lx, py = y + ly, pz = z + lz; pos.push(px, py, pz);
+          const a = new THREE.Vector3(x, y, z).normalize(), c = new THREE.Vector3(px, py + 0.15, pz).normalize(); a.multiplyScalar(0.45).addScaledVector(c, 0.55).normalize(); nor.push(a.x, a.y, a.z);
+          idx.push(off + i);
+          const ao = clamp(0.5 + (py + 0.75) * 0.4, 0.42, 1) * (det ? 1 : 0.86); col.push(ao, ao, ao);
         }
+        off += P.count;
       }
-    });
-    const cards = [], rr = mulberry32(17);
-    { const blob = lumpy(new THREE.IcosahedronGeometry(0.78, 1), 0.35, 3); const p = blob.attributes.position, uv = new Float32Array(p.count * 2);
-      for (let i = 0; i < p.count; i++) { uv[i * 2] = 0.52 + (p.getX(i) * 0.5 + 0.5) * 0.46; uv[i * 2 + 1] = 0.02 + (p.getZ(i) * 0.5 + 0.5) * 0.46; } blob.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); cards.push(blob); }
-    for (let k = 0; k < 26; k++) {
-      const u = rr() * 2 - 1, th = rr() * TAU, sy = Math.sqrt(1 - u * u), dir = new THREE.Vector3(Math.cos(th) * sy, u * 0.8 + 0.15, Math.sin(th) * sy).normalize();
-      const q = new THREE.PlaneGeometry(1.15, 1.15); const look = new THREE.Matrix4().lookAt(new THREE.Vector3(), dir.clone().add(new THREE.Vector3(rr() - 0.5, rr() - 0.5, rr() - 0.5).multiplyScalar(0.9)), new THREE.Vector3(0, 1, 0));
-      q.applyMatrix4(look); q.rotateOnAxis ? 0 : 0; q.translate(dir.x * (0.62 + rr() * 0.3), dir.y * (0.62 + rr() * 0.3), dir.z * (0.62 + rr() * 0.3));
-      const f = rr() * 3 | 0, fo = [[0, 0.5], [0.5, 0.5], [0, 0]][f], uvA = q.attributes.uv; for (let i = 0; i < uvA.count; i++) uvA.setXY(i, uvA.getX(i) * 0.5 + fo[0], uvA.getY(i) * 0.5 + fo[1]);
-      const n = q.attributes.normal; for (let i = 0; i < n.count; i++) { const px = q.attributes.position.getX(i), py = q.attributes.position.getY(i), pz = q.attributes.position.getZ(i), v = new THREE.Vector3(px, py - 0.1, pz).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-      cards.push(q);
-    }
-    const crownGeo = (() => { const pos = [], nor = [], uv = [], idx = []; let off = 0; for (const g of cards) { const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv; for (let i = 0; i < P.count; i++) { pos.push(P.getX(i), P.getY(i), P.getZ(i)); nor.push(N.getX(i), N.getY(i), N.getZ(i)); uv.push(U.getX(i), U.getY(i)); } if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(g.index.getX(i) + off); else for (let i = 0; i < P.count; i++) idx.push(i + off); off += P.count; }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g; })();
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); return g;
+    })();
     const pineGeo = lumpy(mergeGeoms([new THREE.ConeGeometry(1, 1.3, 9, 2).translate(0, 0.65, 0), new THREE.ConeGeometry(0.85, 1.15, 9, 2).translate(0, 1.25, 0), new THREE.ConeGeometry(0.66, 1.0, 9, 2).translate(0, 1.8, 0), new THREE.ConeGeometry(0.45, 0.9, 8, 1).translate(0, 2.35, 0), new THREE.ConeGeometry(0.22, 0.7, 6, 1).translate(0, 2.8, 0)]), 0.22, 4);
     const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 5).translate(0, 0.5, 0);
-    const leafMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, map: leafTex, alphaTest: 0.42, side: THREE.DoubleSide }), false, true, true);
+    const leafMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true }), false, true, false);
+    { const pv = leafMat.onBeforeCompile; leafMat.onBeforeCompile = sh => { pv(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { vec2 lq_ = vec2(vFwp.x + vFwp.y*0.55, vFwp.z - vFwp.y*0.45); float lf_ = texture2D(leafMap, lq_/1.6).r*0.6 + texture2D(leafMap, lq_/5.5).r*0.4; diffuseColor.rgb *= 0.55 + lf_*0.75; }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec2 lq_ = vec2(vFwp.x + vFwp.y*0.55, vFwp.z - vFwp.y*0.45); float h0_ = texture2D(leafMap, lq_/1.6).r*0.65 + texture2D(leafMap, lq_/5.5).r*0.35; vec3 dpx_ = dFdx(-vViewPosition), dpy_ = dFdy(-vViewPosition); float dhx_ = dFdx(h0_), dhy_ = dFdy(h0_);
+        vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*${this.q.ao ? '0.6' : '0.0'}; normal = normalize(abs(det_)*normal - gr_); }`); }; leafMat.customProgramCacheKey = () => 'canopy'; }
     const bushMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), false, true);
     const trunkMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 1, color: '#ffffff' }), false, true);
     // instancing is split into spatial chunks so frustum culling (camera and shadow) skips what is off screen
@@ -457,13 +459,14 @@ class Renderer {
     const c = this.cam, m = this.m;
     c.x = clamp(c.x, 0, m.W); c.y = clamp(c.y, 0, m.H);
     const D = this.dist, th = this.hAt(c.x, c.y);
+    if (this.noShake) this.shake = 0;
     let sx = 0, sy = 0; if (this.shake > 0) { sx = rand(-1, 1) * this.shake * 0.25; sy = rand(-1, 1) * this.shake * 0.25; this.shake *= 0.9; if (this.shake < 0.2) this.shake = 0; }
     const cp = Math.cos(this.pitch), spi = Math.sin(this.pitch);
     this.camera.position.set(c.x + Math.cos(this.yaw) * cp * D + sx, th + spi * D, c.y + Math.sin(this.yaw) * cp * D + sy);
     this.camera.lookAt(c.x + sx, th, c.y + sy);
     this.camera.updateMatrixWorld();
     c.z = 420 / D;
-    this.scene.fog.near = D * 1.7; this.scene.fog.far = D * 4.5;
+    this.scene.fog.near = this.pmCam ? 260 : D * 1.7; this.scene.fog.far = this.pmCam ? 1200 : D * 4.5;
     // sun follows view
     const ext = clamp(D * 0.55, 60, 420);
     this.sun.position.set(c.x + this.sunDir.x * 400, th + this.sunDir.y * 400, c.y + this.sunDir.z * 400);

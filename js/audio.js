@@ -11,8 +11,24 @@ class Sfx {
       for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
       this.noise = b;
       this.master = this.ac.createGain(); this.master.gain.value = this.vol; this.master.connect(this.ac.destination);
-      const comp = this.ac.createDynamicsCompressor(); comp.connect(this.master); this.out = comp;
+      this.duckG = this.ac.createGain(); this.duckG.connect(this.master);
+      const comp = this.ac.createDynamicsCompressor(); comp.connect(this.duckG); this.out = comp;
     } catch (e) { this.ac = null; }
+  }
+  // point man: his own shots, his heart, and the ringing after a blast
+  shot(kind) {
+    if (!this.ac || this.vol <= 0) return; const t = this.ac.currentTime;
+    if (kind === 'heavy') { this.burst(t, 0.11, 1100, 0.7, 0.5); this.tone(t, 0.08, 160, 60, 0.25); }
+    else if (kind === 'pistol') this.burst(t, 0.07, 2200, 0.9, 0.32);
+    else { this.burst(t, 0.09, 1500, 0.8, 0.45); this.tone(t, 0.06, 180, 70, 0.18); }
+  }
+  heart(g) { if (!this.ac || this.vol <= 0) return; const t = this.ac.currentTime; this.tone(t, 0.12, 62, 40, 0.5 * g); this.tone(t + 0.16, 0.1, 55, 38, 0.32 * g); }
+  ring(k) {
+    if (!this.ac || this.vol <= 0) return; const ac = this.ac, t = ac.currentTime, dur = 1.5 + k * 3.5;
+    const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 3600 + Math.random() * 900;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 * k + 0.01, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.05);
+    const d = this.duckG.gain; d.cancelScheduledValues(t); d.setValueAtTime(Math.max(0.12, 1 - k * 0.85), t + 0.04); d.linearRampToValueAtTime(1, t + dur);
   }
   setVol(v) { this.vol = v; if (this.master) this.master.gain.value = v; }
   burst(t0, dur, freq, q, gain, type = 'bandpass', sweepTo) {

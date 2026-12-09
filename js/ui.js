@@ -12,6 +12,9 @@ class UI {
     document.body.classList.toggle('touch', this.touch);
     this.choice = { faction: 'FNA', diff: 1, gfx: loadPref('gfx') || (this.touch || innerWidth < 900 ? 'low' : 'high'), gore: loadPref('gore') || 'full' };
     this.bindStart();
+    this.menu = new Menu(this);
+    PointMan.prototype.bindButtons.call({ ui: this });
+    this.bindMenus();
     this.setupInstall();
   }
   bindStart() {
@@ -21,18 +24,20 @@ class UI {
     $('seed').value = Math.floor(Math.random() * 9000 + 1000);
     document.querySelectorAll('[data-gore]').forEach(b => { b.classList.toggle('on', b.dataset.gore === this.choice.gore); b.addEventListener('click', () => { this.choice.gore = b.dataset.gore; savePref('gore', b.dataset.gore); document.querySelectorAll('[data-gore]').forEach(x => x.classList.toggle('on', x === b)); }); });
     $('go').addEventListener('click', () => this.start());
-    $('again').addEventListener('click', () => { $('end').hidden = true; $('start').hidden = false; });
+    $('again').addEventListener('click', () => this.quitToMenu());
+    $('rematch').addEventListener('click', () => this.restart());
     $('helpbtn').addEventListener('click', () => $('help').hidden = !$('help').hidden);
     $('helpclose').addEventListener('click', () => $('help').hidden = true);
   }
-  start() {
+  start(opts) {
     $('start').hidden = true; $('loading').hidden = false;
+    this.lastOpts = opts || { ...this.menu.battleOpts(), seed: parseInt($('seed').value, 10) || 1234 };
     $('ltip').textContent = pick(TIPS);
     setTimeout(() => {
       if (!this.sfx.ac) this.sfx.init();
-      const seed = parseInt($('seed').value, 10) || 1234;
+      const seed = this.lastOpts.seed;
       if (this.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-      this.game = new Game({ faction: this.choice.faction, diff: this.choice.diff, seed, gfx: this.choice.gfx, gore: this.choice.gore });
+      this.game = new Game({ faction: this.choice.faction, diff: this.choice.diff, seed, gfx: this.choice.gfx, gore: this.choice.gore, ...this.lastOpts });
       this.cv = $('cv');
       try { this.r = new Renderer(this.cv, this.game); }
       catch (err) { console.error(err); $('loading').hidden = true; $('glerr').hidden = false; return; }
@@ -44,6 +49,8 @@ class UI {
       if (!this.bound) { this.bindInput(); this.bound = true; }
       $('loading').hidden = true; $('hud').hidden = false;
       this.game.log(`Secure the villages along the river. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.`, 0);
+      $('deploy').hidden = !this.game.deploy; this.paused = false; $('pausedtag').hidden = true; $('pause').classList.remove('on');
+      if (this.game.deploy) { this.r.cam.x = this.game.deploy.zone * 0.5; this.r.dist = Math.max(this.r.dist, 520); this.sel = new Set(this.game.units.filter(u => u.team === 0)); this.refreshSel(); }
       this.last = performance.now(); this.acc = 0; this.lastPolys = null;
       if (!this.loopOn) { this.loopOn = true; requestAnimationFrame(t => this.loop(t)); }
     }, 30);
@@ -68,17 +75,19 @@ class UI {
         cv.addEventListener('mouseleave', () => { this.mouseIn = false; });
     cv.addEventListener('mousemove', e => {
       const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top; this.mouseIn = true;
-      if (this.drag) { if (this.drag.btn === 1 || this.drag.pan) { this.r.panScreen(-e.movementX, -e.movementY); } else if (this.drag.btn === 0 && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 6) this.box = { x0: Math.min(this.drag.x, this.mouse.x), y0: Math.min(this.drag.y, this.mouse.y), x1: Math.max(this.drag.x, this.mouse.x), y1: Math.max(this.drag.y, this.mouse.y) }; }
+      if (this.drag && !this.pm) { if (this.drag.btn === 1 || this.drag.pan) { this.r.panScreen(-e.movementX, -e.movementY); } else if (this.drag.btn === 0 && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 6) this.box = { x0: Math.min(this.drag.x, this.mouse.x), y0: Math.min(this.drag.y, this.mouse.y), x1: Math.max(this.drag.x, this.mouse.x), y1: Math.max(this.drag.y, this.mouse.y) }; }
       this.hover();
     });
     cv.addEventListener('mousedown', e => {
       cv.focus();
       const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top;
+      if (this.pm) { this.pm.mouseDown(e); return; }
       if (e.button === 0 && this.artyMode) { this.placeArty(); return; }
       if (e.button === 0 && this.order) { this.command(e.shiftKey); return; }
       this.drag = { x: this.mouse.x, y: this.mouse.y, btn: e.button, pan: e.button === 0 && this.keys[' '] };
     });
     window.addEventListener('mouseup', e => {
+      if (this.pm) { this.pm.mouseUp(e); this.drag = null; return; }
       if (!this.drag) return;
       const d = this.drag; this.drag = null;
       if (d.btn === 0 && !d.pan) { if (this.box) this.boxSelect(e.shiftKey); else this.clickSelect(e.shiftKey); this.box = null; }
@@ -90,7 +99,7 @@ class UI {
       this.refreshSel();
     });
     cv.addEventListener('wheel', e => {
-      e.preventDefault(); this.r.zoomAt(e.deltaY < 0 ? 1 / 1.15 : 1.15, this.mouse.x, this.mouse.y);
+      e.preventDefault(); if (this.pm) { this.pm.wheel(e.deltaY); return; } this.r.zoomAt(e.deltaY < 0 ? 1 / 1.15 : 1.15, this.mouse.x, this.mouse.y);
     }, { passive: false });
     const mini = $('mini');
     const miniGo = e => { const r = mini.getBoundingClientRect(); this.r.cam.x = (e.clientX - r.left) / r.width * this.game.map.W; this.r.cam.y = (e.clientY - r.top) / r.height * this.game.map.H; };
@@ -99,8 +108,12 @@ class UI {
     window.addEventListener('mousemove', e => { if (this.miniDrag) miniGo(e); });
     window.addEventListener('mouseup', () => this.miniDrag = false);
     window.addEventListener('keydown', e => {
-      if (!this.game || e.target.tagName === 'INPUT') return;
+      if (!this.game || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || !$('start').hidden) return;
       const k = e.key.toLowerCase(); this.keys[k] = true;
+      if (!$('pausem').hidden) { if (k === 'escape') this.closePause(); return; }
+      if (this.pm) { if (k === 'escape' && !e.repeat) { this.pm.exit(); return; } this.pm.key(k, true, e); return; }
+      if (k === 'v' && !e.repeat) { this.takePoint(); return; }
+      if (k === 'escape' && !this.dz && !this.order && !this.artyMode && !this.sel.size && $('help').hidden) { this.openPause(); return; }
       if (k === ' ') { e.preventDefault(); }
       if (k === 'p' || k === 'pause') this.togglePause();
       if (k === 'escape') { if (this.dz && !this.order && !this.artyMode) this.closeDossier(); this.order = null; this.artyMode = null; this.updateCursor(); if (!$('help').hidden) $('help').hidden = true; }
@@ -120,7 +133,7 @@ class UI {
       }
       if (k === 'tab') { e.preventDefault(); const mine = this.game.units.filter(u => u.team === 0); if (mine.length) { this.cyc = ((this.cyc || 0) + 1) % mine.length; const u = mine[this.cyc]; this.sel = new Set([u]); this.r.cam.x = u.x; this.r.cam.y = u.y; this.refreshSel(); } }
     });
-    window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
+    window.addEventListener('keyup', e => { const k = e.key.toLowerCase(); this.keys[k] = false; if (this.pm) this.pm.key(k, false, e); });
     document.querySelectorAll('[data-ord]').forEach(b => b.addEventListener('click', () => {
       const o = b.dataset.ord;
       if (o === 'stop') this.doStop(); else if (o === 'hold') this.toggleHold(); else this.setOrder(o);
@@ -150,6 +163,7 @@ class UI {
     cv.addEventListener('touchstart', e => {
       e.preventDefault(); if (!this.game) return;
       this.touch = true; document.body.classList.add('touch'); this.mouseIn = false; $('tip').hidden = true;
+      if (this.pm) { for (const t of e.changedTouches) { const p = pos(t); this.pm.touchStart(t, p.x, p.y); } return; }
       for (const t of e.changedTouches) T.pts.set(t.identifier, pos(t));
       clearTimeout(T.lp);
       if (T.pts.size === 1) {
@@ -160,6 +174,7 @@ class UI {
     }, { passive: false });
     cv.addEventListener('touchmove', e => {
       e.preventDefault(); if (!this.game) return;
+      if (this.pm) { for (const t of e.changedTouches) { const p = pos(t); this.pm.touchMoveEv(t, p.x, p.y); } return; }
       for (const t of e.changedTouches) if (T.pts.has(t.identifier)) T.pts.set(t.identifier, pos(t));
       if (T.mode === 'pinch' && T.pts.size >= 2) {
         const g = two(), o = T.g;
@@ -178,6 +193,7 @@ class UI {
     }, { passive: false });
     const end = e => {
       e.preventDefault(); if (!this.game) return;
+      if (this.pm) { for (const t of e.changedTouches) this.pm.touchEnd(t); T.pts.clear(); T.mode = null; return; }
       clearTimeout(T.lp);
       const last = T.pts.size === 1 ? [...T.pts.values()][0] : null;
       for (const t of e.changedTouches) T.pts.delete(t.identifier);
@@ -243,6 +259,45 @@ class UI {
       else if (st === 'installed' && d.install.open) { btn.dataset.mode = 'open'; btn.textContent = 'Open desktop app'; btn.hidden = false; }
     }).catch(() => {});
   }
+  // ---- in-battle menus, deployment and point man ----
+  bindMenus() {
+    $('menubtn').addEventListener('click', () => this.openPause());
+    $('pmresume').addEventListener('click', () => this.closePause());
+    $('pmsettings').addEventListener('click', () => { const slot = $('pmslot'); if (slot.firstChild) { this.closePauseSlot(); return; } slot.appendChild($('setbox')); });
+    $('pmhelp').addEventListener('click', () => { this.closePause(); $('help').hidden = false; });
+    $('pmrestart').addEventListener('click', () => { this.closePause(); this.restart(); });
+    $('pmquit').addEventListener('click', () => { this.closePause(); this.quitToMenu(); });
+    $('dgo').addEventListener('click', () => { if (!this.game) return; this.game.beginBattle(); $('deploy').hidden = true; this.sel.clear(); this.refreshSel(); });
+    $('pointbtn').addEventListener('click', () => this.takePoint());
+    $('dztake').addEventListener('click', () => { const s = this.dz; if (s && s.alive && s.squad.team === 0) this.takePoint(s); });
+  }
+  openPause() { if (!this.game || this.game.over) return; this.pausedBefore = this.paused; if (!this.paused) this.togglePause(); $('pausem').hidden = false; }
+  closePauseSlot() { const box = $('setbox'); if (box.parentElement.id === 'pmslot') document.querySelector('.mpage[data-page="settings"]').appendChild(box); }
+  closePause() { this.closePauseSlot(); $('pausem').hidden = true; if (this.paused && !this.pausedBefore) this.togglePause(); }
+  takePoint(s) {
+    if (!this.game || this.game.over) return;
+    if (this.game.deploy) { this.flashMsg('Begin the battle first'); return; }
+    if (!s) { const sq = [...this.sel].find(u => u.alive && u.soldiers && u.team === 0); if (!sq) { this.flashMsg('Select a squad to take point'); return; } s = sq.soldiers.find(o => o.alive && o.role === 'Squad leader') || sq.soldiers.find(o => o.alive && o.w.type !== 'mortar') || sq.live[0]; }
+    if (!s) return;
+    if (this.pm) this.pm.enter(s); else this.pm = new PointMan(this, s);
+  }
+  teardown() {
+    if (this.pm) this.pm.exit();
+    if (this.r) { try { this.r.dispose(); } catch (e) { console.warn(e); } }
+    this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null;
+    $('hud').hidden = true; $('end').hidden = true; $('deploy').hidden = true; $('dossier').hidden = true; $('help').hidden = true;
+  }
+  quitToMenu() { this.teardown(); $('start').hidden = false; this.menu.page('skirmish'); }
+  restart() { const o = this.lastOpts; this.teardown(); this.start(o); }
+  drawDeployZone() {
+    const g = this.game; if (!g || !g.deploy) return;
+    const r = this.r, c = r.octx, Z = g.deploy.zone, H = g.map.H, pts = [];
+    for (let y = 0; y <= H; y += H / 16) pts.push(r.w2s(Z, y, 0.5));
+    c.save(); c.strokeStyle = 'rgba(120,180,245,.9)'; c.lineWidth = 2.5; c.setLineDash([10, 6]); c.beginPath(); let on = false;
+    for (const p of pts) { if (!p) { on = false; continue; } if (!on) { c.moveTo(p[0], p[1]); on = true; } else c.lineTo(p[0], p[1]); } c.stroke();
+    const a = r.w2s(Z * 0.5, r.cam.y, 0.5); if (a) { c.setLineDash([]); c.fillStyle = 'rgba(120,180,245,.85)'; c.font = '700 13px Barlow,sans-serif'; c.textAlign = 'center'; c.fillText('DEPLOYMENT ZONE', a[0], a[1]); }
+    c.restore();
+  }
   setSpeed(s) { this.speed = s; $('spdcyc').textContent = s + '×'; document.querySelectorAll('[data-spd]').forEach(b => b.classList.toggle('on', +b.dataset.spd === s)); }
   togglePause() { this.paused = !this.paused; $('pause').classList.toggle('on', this.paused); $('pausedtag').hidden = !this.paused; }
   setOrder(o) { if (!this.sel.size) return; this.order = this.order === o ? null : o; this.artyMode = null; this.updateCursor(); }
@@ -291,6 +346,11 @@ class UI {
   issueMove(wx, wy, mode) {
     const units = [...this.sel].filter(u => u.alive);
     if (!units.length) return;
+    if (this.game.deploy) { // deployment: place the selection at once, spread in a line across the point
+      const ang = this.r.yaw; let ok = 0;
+      units.forEach((u, i) => { const o = (i - (units.length - 1) / 2) * 18; if (this.game.deployMove(u, wx + Math.sin(ang) * o, wy - Math.cos(ang) * o)) ok++; });
+      if (!ok) this.flashMsg('Place your forces inside the blue zone'); return;
+    }
     // spread formation around target
     const cx = units.reduce((s, u) => s + u.x, 0) / units.length, cy = units.reduce((s, u) => s + u.y, 0) / units.length;
     const ang = Math.atan2(wy - cy, wx - cx) + Math.PI / 2;
@@ -396,13 +456,14 @@ class UI {
       <dt>Before the war</dt><dd>${E(p.job)}</dd><dt>Service</dt><dd>${E(p.enlisted)}</dd><dt>Family</dt><dd>${E(p.family)}</dd></dl></div>`;
     html += `<div class="dz-sec"><h4>Condition</h4><div style="display:flex;justify-content:space-between"><span>${E(cnd.t)}</span><span>${Math.max(0, Math.round(s.hp))}%</span></div><div class="dz-hp ${s.hp > 60 ? 'ok' : ''}"><s style="width:${clamp(s.hp, 0, 100)}%"></s></div>${s.alive ? `<div style="display:flex;justify-content:space-between"><span>Nerve${known ? '' : ' (observed)'}</span><span>${E(activityOf(s))}</span></div><div class="dz-hp ${s.fear < 50 ? 'ok' : ''}"><s style="width:${clamp(100 - s.fear, 2, 100)}%"></s></div>` : ''}${wl || '<div class="dz-w" style="color:#3d6a2c">No wounds recorded</div>'}
       ${!s.alive && p.died ? `<div class="dz-died"><b>${E(p.died.cause)}</b> at ${clockStr(p.died.t)}${p.died.by ? `, by ${E(p.died.by)}` : ''}.${s.body ? '' : ''}</div>` : ''}</div>`;
-    html += `<div class="dz-sec"><h4>Equipment</h4><dl class="dz-grid"><dt>Weapon</dt><dd>${E(s.w.name)}${s.ammo !== Infinity && s.w.ammo ? ` · ${s.ammo} rds` : ''}</dd>${s.at ? `<dt>Anti-tank</dt><dd>${E(s.at.name)} ×${s.atAmmo}</dd>` : ''}${s.helmet ? '<dt>Helmet</dt><dd>' + (s.squad.faction === 'FNA' ? 'M59/85 steel helmet' : 'M59 steel helmet') + '</dd>' : '<dt>Helmet</dt><dd>None</dd>'}</dl></div>`;
+    html += `<div class="dz-sec"><h4>Equipment</h4><dl class="dz-grid"><dt>Weapon</dt><dd>${E((kitLines(s).find(l => l[0] === 'Weapon') || [0, s.w.name])[1].split(' · ')[0])}${s.ammo !== Infinity && s.w.ammo ? ` · ${s.ammo} rds` : ''}</dd>${s.at ? `<dt>Anti-tank</dt><dd>${E(s.at.name)} ×${s.atAmmo}</dd>` : ''}${kitLines(s).filter(l => l[0] !== 'Weapon').map(l => `<dt>${l[0]}</dt><dd>${E(l[1])}</dd>`).join('')}</dl></div>`;
     if (known) html += `<div class="dz-sec"><h4>Combat record</h4><div class="dz-kills"><div><b>${p.kills}</b><span>Kills</span></div><div><b>${p.shots}</b><span>Rounds</span></div><div><b>${acc}%</b><span>Hit rate</span></div><div><b>${Math.floor(tib / 60)}:${String(Math.floor(tib % 60)).padStart(2, '0')}</b><span>In action</span></div></div>
       ${p.killed.length ? `<div class="dz-kl">${p.killed.slice().reverse().slice(0, 5).map(k => `<div><i>✝</i> ${E(k.n)} <span style="color:#6b5a3c">(${k.f}, ${clockStr(k.t)})</span></div>`).join('')}</div>` : ''}</div>
       <div class="dz-sec"><h4>Character</h4><div class="dz-traits">${p.traits.map(t => `<span title="${E(t[1])}">${E(t[0])}</span>`).join('')}</div></div>
       <div class="dz-sec"><h4>Notes</h4><p class="dz-bio">${E(p.bio)}</p></div>`;
     else html += `<div class="dz-sec"><h4>Intelligence</h4><p class="dz-bio">Identity unknown. Papers can be recovered once this soldier is down.</p></div>`;
     $('dzbody').innerHTML = html; $('dzpaper').scrollTop = scroll;
+    $('dztake').hidden = !(s.alive && mine && !s.pm && !g.deploy);
   }
   hud() {
     const g = this.game;
@@ -432,19 +493,23 @@ class UI {
   loop(t) {
     requestAnimationFrame(tt => this.loop(tt));
     if (!this.game || $('hud').hidden && !this.game.over) { this.last = t; return; }
+    const cap = +(loadPref('fps') || 60); if (cap && t - this.last < 1000 / cap - 3) return; // frame cap saves battery
     const dt = clamp((t - this.last) / 1000, 0, 0.1); this.last = t;
+    this.fpsN = (this.fpsN || 0) + 1; this.fpsT = (this.fpsT || 0) + dt; if (this.fpsT > 0.5) { if (!$('fps').hidden) $('fps').textContent = `${Math.round(this.fpsN / this.fpsT)} fps · ${Math.round((this.r.rscale || 1) * 100)}%`; this.fpsN = 0; this.fpsT = 0; }
+    if (this.pm) this.pm.update(this.paused ? 0 : dt);
     // camera
     const sp = 900 * dt;
     let px = 0, py = 0;
     if (this.keys['arrowup']) py -= sp; if (this.keys['arrowdown']) py += sp;
     if (this.keys['arrowleft']) px -= sp; if (this.keys['arrowright']) px += sp;
-    if (this.mouseIn && !this.drag && document.hasFocus()) {
+    if (this.pm) px = py = 0;
+    else if (this.mouseIn && !this.drag && document.hasFocus() && loadPref('edge') !== '0') {
       const m = 10, W = this.cv.clientWidth, H = this.cv.clientHeight;
       if (this.mouse.x < m) px -= sp; else if (this.mouse.x > W - m) px += sp;
       if (this.mouse.y < m) py -= sp; else if (this.mouse.y > H - m) py += sp;
     }
     if (px || py || (this.drag && this.drag.pan)) { if (this.follow) { this.follow = null; $('dzfollow').classList.remove('on'); } }
-    if (px || py) this.r.panScreen(px, py);
+    if ((px || py) && !this.pm) this.r.panScreen(px, py);
     if (this.follow) { const s = this.follow, b = s.alive ? s : s.body; if (b) { const k = Math.min(1, dt * 4); this.r.cam.x += (b.x - this.r.cam.x) * k; this.r.cam.y += (b.y - this.r.cam.y) * k; } }
     if (!this.paused && !this.game.over) {
       this.acc += dt * this.speed;
@@ -453,7 +518,7 @@ class UI {
       if (n >= 8) this.acc = 0;
     }
     if (this.game.fogPolys !== this.lastPolys) { this.lastPolys = this.game.fogPolys; this.r.updateFog(); }
-    this.r.draw(this, dt);
+    this.r.draw(this, dt); this.drawDeployZone();
     this.hudT = (this.hudT || 0) - dt;
     if (this.hudT <= 0) { this.hudT = 0.2; this.hud(); this.r.drawMinimap($('mini'), this); }
   }

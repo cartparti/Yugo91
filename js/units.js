@@ -16,6 +16,10 @@ class Soldier {
     this.col = pick(f.uniform); this.helmet = RNG() < 0.8 || squad.faction === 'FNA' ? f.helmet : null;
     this.flash = 0;
     this.p = makeProfile(this, G.seed || 1); this.p.joined = G.time || 0; this.hitT = -9;
+    this.atKey = spec.at || null;
+    this.kit = makeKit(squad.faction, spec.role === 'Crewman' ? { camo: 'black', head: 'knit', gear: 'none', pack: 'none' } : (spec.kit || squad.def.kit), this);
+    if (spec.role === 'Crewman') this.kit.helm = '#1a1a1a';
+    this.col = this.kit.col; this.helmet = this.kit.helm;
     // individual temperament: drives pose, pace, reaction time and nerve (visual behaviour + small movement differences)
     const tr = this.p.traits.map(t => t[0]), mr = mulberry32(((this.p.seed * 1e9) | 0) ^ 0x5bd1e995), has = t => tr.includes(t) ? 1 : 0;
     this.courage = clamp(1 + has('Steady') * 0.3 + has('Veteran') * 0.4 + has('Reckless') * 0.5 + has('Tough') * 0.2 - has('Nervous') * 0.4 - has('Homesick') * 0.1 + (spec.role === 'Squad leader' ? 0.25 : 0) + (mr() - 0.5) * 0.3, 0.5, 1.9);
@@ -76,7 +80,7 @@ class Squad {
   get live() { return this.soldiers.filter(s => s.alive); }
   hasAT() { return this.soldiers.some(s => s.alive && s.at && s.atAmmo > 0); }
   order(x, y, mode) {
-    if (this.state === 'broken') return;
+    if (this.state === 'broken' || (this.pmS && this.pmS.alive)) return;
     const p = G.map.findPath(this.anchor.x, this.anchor.y, x, y, 'foot');
     if (!p.length) return;
     this.path = p; this.pi = 0; this.mode = mode; this.forced = null; this.slots = null;
@@ -125,8 +129,31 @@ class Squad {
       if (this.pi >= this.path.length) { this.path = null; this.slots = null; }
     }
     // slots
-    const moving = !!this.path;
-    if (moving) {
+    let moving = !!this.path;
+    const pm = this.pmS && this.pmS.alive ? this.pmS : null;
+    if (pm) { // the point man leads: the others trail him in a loose wedge, or go to ground around him when he stops
+      this.path = null; this.anchor.x = pm.x; this.anchor.y = pm.y;
+      if (this.forced && G.time - (this.forcedT || 0) > 8) this.forced = null;
+      const others = live.filter(s => s !== pm);
+      if (this.pmFollow && pm.moving) {
+        this.pmStill = 0; this.slots = null; moving = true; this.mode = pm.run ? 'fast' : 'move';
+        const hd = Math.atan2(pm.y - (this.pmLy ?? pm.y), pm.x - (this.pmLx ?? pm.x)); if (dist(pm.x, pm.y, this.pmLx ?? pm.x, this.pmLy ?? pm.y) > 0.05) this.heading = hd;
+        const perp = this.heading + Math.PI / 2, n = others.length;
+        others.forEach((s, i) => {
+          s.jT -= dt; if (s.jT <= 0) { s.jT = rand(2, 5.5); s.jtx = rand(-2, 2); s.jty = rand(-2.5, 1.5); }
+          s.jx += ((s.jtx || 0) - s.jx) * Math.min(1, dt * 0.7); s.jy += ((s.jty || 0) - s.jy) * Math.min(1, dt * 0.7);
+          const side = i % 2 ? 1 : -1, rank = (i >> 1) + 1, o = side * rank * 3.4 + s.jx, back = -rank * 3.6 + s.jy;
+          let tx = pm.x + Math.cos(perp) * o + Math.cos(this.heading) * back, ty = pm.y + Math.sin(perp) * o + Math.sin(this.heading) * back;
+          if (!G.map.passable(tx, ty, 'foot')) { tx = pm.x - Math.cos(this.heading) * (i + 1) * 2; ty = pm.y - Math.sin(this.heading) * (i + 1) * 2; }
+          s.tx = tx; s.ty = ty;
+        });
+      } else {
+        this.pmStill = (this.pmStill || 0) + dt;
+        if (!this.slots && (this.pmStill > 0.8 || !this.pmFollow)) { this.takeCover(others); }
+        moving = this.pmStill < 0.8 && this.pmFollow;
+      }
+      this.pmLx = pm.x; this.pmLy = pm.y;
+    } else if (moving) {
       const n = live.length, perp = this.heading + Math.PI / 2;
       const spacing = this.mode === 'fast' ? 3.2 : 4.2;
       live.forEach((s, i) => {
@@ -175,6 +202,10 @@ class Squad {
     if (this.forced && !this.forced.alive) this.forced = null;
   }
   updateSoldier(s, dt, moving, speedMult, live) {
+    if (s.pm) { // driven by the player: only his nerve and the timers run here
+      s.fear = Math.max(0, s.fear - dt * (4 + 4 * s.courage) * (this.sup < 30 ? 1.4 : 0.4));
+      s.reveal = Math.max(0, s.reveal - dt); s.flash = Math.max(0, s.flash - dt); return;
+    }
     const map = G.map, now = G.time, near = this.targets.length > 0 && this.targets[0].d < 450, wounded = s.hp < 40;
     // nerve recovers faster when the squad is not under fire
     s.fear = Math.max(0, s.fear - dt * (5 + 5 * s.courage) * (this.sup < 30 ? 1.6 : 0.5));

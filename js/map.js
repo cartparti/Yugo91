@@ -217,6 +217,17 @@ class GameMap {
     }
   }
   // ---- line of sight ----
+  // a bullet's path: only the ground and buildings stop it (crops and leaves do not). Returns the fraction of the way it gets.
+  fireLine(x0, y0, z0, x1, y1, z1) {
+    const d = dist(x0, y0, x1, y1); if (d < 3) return 1;
+    const steps = Math.ceil(d / (CS * 0.5)), i0 = this.idx(x0, y0), i1 = this.idx(x1, y1), b0 = this.bid[i0], b1 = this.bid[i1], h0 = this.h[i0] + z0, h1 = this.h[i1] + z1;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps, i = this.idx(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t), lh = h0 + (h1 - h0) * t, gh = this.h[i];
+      if (gh > lh) return t;
+      if (this.t[i] === T.BUILDING) { const b = this.bid[i]; if (b !== b0 && b !== b1 && gh + BUILDING_H > lh) return t; }
+    }
+    return 1;
+  }
   los(x0, y0, z0, x1, y1, z1) {
     const d = dist(x0, y0, x1, y1); if (d < 3) return true;
     const steps = Math.ceil(d / (CS * 0.5));

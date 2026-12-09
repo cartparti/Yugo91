@@ -1,7 +1,7 @@
 // Offline cache for the installed app. Bump VERSION when files change.
-const VERSION = 'fl91-v5';
+const VERSION = 'fl91-v6';
 const FILES = ['./', 'index.html', 'img/menu.jpg', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png',
-  'js/vendor/three.min.js', 'js/util.js', 'js/data.js', 'js/map.js', 'js/people.js', 'js/units.js', 'js/game.js', 'js/gfx.js', 'js/render3d.js', 'js/scene3d.js', 'js/gore.js', 'js/ragdoll.js', 'js/destruction.js', 'js/audio.js', 'js/ui.js'];
+  'js/vendor/three.min.js', 'js/util.js', 'js/data.js', 'js/kit.js', 'js/map.js', 'js/people.js', 'js/units.js', 'js/game.js', 'js/gfx.js', 'js/render3d.js', 'js/scene3d.js', 'js/gore.js', 'js/ragdoll.js', 'js/destruction.js', 'js/audio.js', 'js/pointman.js', 'js/menu.js', 'js/ui.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

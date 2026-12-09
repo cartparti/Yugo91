@@ -287,9 +287,17 @@ Object.assign(Renderer.prototype, {
     if (this.buildDestruction) this.buildDestruction();
     this.tA = new Float32Array(4); this.tB = new Float32Array(4); this.tC = new Float32Array(4); this.hairCol = new THREE.Color('#2e2219');
   },
-  buildSoldierMeshes() { this.buildGore(); this.SN = 1800; this.crowd = new SoldierCrowd(this.scene, this.SN, this.uTime, m => this.injectFog(m), 420); },
+  buildSoldierMeshes() { this.buildGore(); this.SN = 1800; this.crowd = new SoldierCrowd(this.scene, this.SN, this.uTime, m => this.injectFog(m), 420, this.q.soldierLod || 1); },
+  // free the GPU before returning to the menu
+  dispose() {
+    this.dead = true;
+    this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) { for (const k in m) { const v = m[k]; if (v && v.isTexture) v.dispose(); } m.dispose(); } if (o.customDepthMaterial) o.customDepthMaterial.dispose(); });
+    if (this.scene.environment) this.scene.environment.dispose();
+    if (this.post && this.post.dispose) this.post.dispose();
+    this.gl.renderLists.dispose(); this.gl.dispose(); this.octx.clearRect(0, 0, this.ov.width, this.ov.height);
+  },
   resize() {
-    const d = Math.min(this.q.pr, window.devicePixelRatio || 1); this.dpr = d;
+    const d = Math.min(this.q.pr, window.devicePixelRatio || 1) * (this.rscale || 1); this.dpr = d;
     const W = this.cv.clientWidth, H = this.cv.clientHeight;
     this.gl.setPixelRatio(d); this.gl.setSize(W, H, false);
     this.camera.aspect = W / H; this.camera.updateProjectionMatrix();
@@ -315,14 +323,14 @@ Object.assign(Renderer.prototype, {
       if (!s.alive) continue;
       if (sq.team !== pt && !g.soldierVisible(s, pt)) continue;
       let st = this.anim.get(s.id);
-      if (!st) { st = { ph: Math.random() * 6, mv: 0, rn: 0, aim: 0, cr: 0, pr: 0, rc: 0, face: s.face, seed: Math.random(), sc: 0.94 + Math.random() * 0.12, col: new THREE.Color(s.col), helm: s.helmet ? new THREE.Color(s.helmet) : this.hairCol, lf: 0 }; this.anim.set(s.id, st); }
+      if (!st) { st = { ph: Math.random() * 6, mv: 0, rn: 0, aim: 0, cr: 0, pr: 0, rc: 0, face: s.face, seed: Math.random(), sc: 0.94 + Math.random() * 0.12, col: new THREE.Color(s.col), helm: s.helmet ? new THREE.Color(s.helmet) : this.hairCol, lf: 0, ...kitDraw(s.kit) }; this.anim.set(s.id, st); }
       seenIds.add(s.id);
       // each man's own pose, pace and stride, decided by his own head (see Squad.updateSoldier)
       const pose = s.pose || 'stand', run = s.moving && s.run && pose !== 'prone', crawl = s.moving && pose === 'prone', k = Math.min(1, dt * 7);
       st.mv += ((s.moving && !run ? 1 : 0) - st.mv) * k; st.rn += ((run ? 1 : 0) - st.rn) * k;
       st.ph += dt * (s.moving ? Math.max(2.4, (s.vel || 3.4) * 2.2) * (crawl ? 2.4 : 1) : 0);
       const engaged = s.target || (sq.targets.length && sq.targets[0].d < 450);
-      const aimT = s.cower ? 0 : (!s.moving && engaged) ? 1 : (s.moving && sq.mode === 'amove') ? 0.7 : (!s.moving && s.p && s.kneeler && !engaged) ? 0.15 : 0;
+      const aimT = s.pm ? (s.run ? 0 : 1) : s.cower ? 0 : (!s.moving && engaged) ? 1 : (s.moving && sq.mode === 'amove') ? 0.7 : (!s.moving && s.p && s.kneeler && !engaged) ? 0.15 : 0;
       st.aim += (aimT - st.aim) * Math.min(1, dt * (3 + 4 * (1 - (s.react || 0.5))));
       st.pr += ((pose === 'prone' ? 1 : 0) - st.pr) * Math.min(1, dt * (crawl ? 4 : 3.2)); st.cr += ((pose === 'crouch' ? (s.moving ? 0.5 : 1) : 0) * (1 - st.pr) - st.cr) * Math.min(1, dt * 5);
       st.rc = s.flash > 0 ? 1 : Math.max(0, st.rc - dt * 9);
@@ -331,11 +339,11 @@ Object.assign(Renderer.prototype, {
       const hitAge = g.time - s.hitT, stAge = g.time - (s.startleT || -9), flinch = Math.max(hitAge >= 0 && hitAge < 0.35 ? 1 - hitAge / 0.35 : 0, stAge >= 0 && stAge < 0.3 ? (1 - stAge / 0.3) * 0.6 : 0);
       A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 : 0;
       const sc = SC * st.sc, wt = s.w.type;
-      cw.push('body', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm);
-      cw.push(wt === 'mg' ? 'mg' : wt === 'sniper' ? 'sniper' : 'rifle', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm);
-      if (s.at) cw.push('tube', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm);
-      if (s.role === 'Squad leader') cw.push('radio', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm);
-      if (wt === 'mortar') cw.push('mortar', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm);
+      cw.push('body', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      cw.push(st.gun, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      if (s.at && st.atk) cw.push(st.atk, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      if (s.role === 'Squad leader') cw.push('radio', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      if (wt === 'mortar') cw.push('mortar', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (s.flash > 0) { // muzzle flash at the gun's muzzle, following the pose
         const ht = lerp(lerp(lerp(1.88, 1.6, 1 - st.aim), 1.32, st.cr), 0.42, st.pr) * sc, reach = lerp(0.95, 1.6, st.pr) * sc;
         const mx = s.x + Math.cos(st.face) * reach, my = s.y + Math.sin(st.face) * reach;
@@ -346,7 +354,7 @@ Object.assign(Renderer.prototype, {
       st.lf -= dt; st.fl0 = s.flash;
     }
     for (const b of g.bodies) {
-      let st = this.anim.get(b); if (!st) { st = { seed: Math.random(), col: new THREE.Color(b.c).multiplyScalar(0.85), helm: b.h ? new THREE.Color(b.h) : this.hairCol }; this.anim.set(b, st); this.bodyInit(b, st); }
+      let st = this.anim.get(b); if (!st) { st = { seed: Math.random(), col: new THREE.Color(b.c).multiplyScalar(0.85), helm: b.h ? new THREE.Color(b.h) : this.hairCol, ...kitDraw(b.s && b.s.kit) }; this.anim.set(b, st); this.bodyInit(b, st); }
       if (st.gone) continue;
       const age = g.time - (b.t !== undefined ? b.t : -99);
       if (st.stagger && age < st.stagger && !st.rag) { // a few stumbling steps before the legs go
@@ -356,9 +364,9 @@ Object.assign(Renderer.prototype, {
         A[0] = (a0 ? a0.ph : 0) + age * 6; A[1] = 0.5 * (1 - kk); A[2] = 0; A[3] = 0; B[0] = kk * 0.75; B[1] = 0; B[2] = 0.1; B[3] = 1 - kk; C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = st.blood * 0.5;
         if (a0) { A[0] = a0.ph + age * 6; a0.ph = A[0]; a0.mv = A[1]; a0.cr = B[0]; a0.aim = 0; a0.pr = 0; a0.rn = 0; a0.rc = 0; }
         const h = this.hAt(st.x0, st.y0), sc = SC * (a0 ? a0.sc : 1);
-        cw.push('body', st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm);
-        cw.push(b.wk === 'mg' ? 'mg' : b.wk === 'sniper' ? 'sniper' : 'rifle', st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm);
-        if (b.at) cw.push('tube', st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm);
+        cw.push('body', st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
+        cw.push(st.gun, st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
+        if (b.at && st.atk) cw.push(st.atk, st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
         continue;
       }
       if (!st.rag) this.makeRagdoll(b, st);
@@ -370,6 +378,16 @@ Object.assign(Renderer.prototype, {
   draw(ui, dt = 0.016) {
     const g = this.g, pt = g.playerTeam, sdt = ui.paused || g.over ? 0 : dt * ui.speed;
     this.time += sdt; this.uTime.value = this.time; this.realT = (this.realT || 0) + dt;
+    if (dt > 0.001 && dt < 0.25) { // dynamic resolution: drop render scale when frames run long, raise it when there is headroom
+      this.ftAvg += (dt * 1000 - this.ftAvg) * 0.05; this.rsT -= dt;
+      if (this.rsT <= 0 && this.autoRes !== false) {
+        const prev = this.rscale;
+        const tgt = this.fpsCap ? 1000 / this.fpsCap : 16.7;
+        if (this.ftAvg > Math.max(24, tgt * 1.3)) this.rscale = Math.max(this.q.minScale || 0.6, this.rscale - 0.1);
+        else if (this.ftAvg < Math.max(15, tgt * 1.05) && this.rscale < 1) this.rscale = Math.min(1, this.rscale + 0.05);
+        if (this.rscale !== prev) { this.resize(); this.rsT = 2.5; } else this.rsT = 1;
+      }
+    }
     this.updateCamera(dt);
     this.bakeDecals();
     this.texT -= dt; if (this.texDirty && this.texT <= 0) { this.terrTex.needsUpdate = true; this.texDirty = false; this.texT = 0.8; }
@@ -454,7 +472,7 @@ Object.assign(Renderer.prototype, {
     this.lines.geometry.setDrawRange(0, ln * 2); this.lines.geometry.attributes.position.needsUpdate = true; this.lines.geometry.attributes.color.needsUpdate = true;
     this.fireB.flush(); this.smokeB.flush();
     this.updateLights(dt); this.flash *= Math.exp(-dt * 7);
-    if (this.post) this.post.render(this.scene, this.camera, { exposure: 0.78, time: this.realT, aoRadius: clamp(this.dist * 0.012, 1.4, 7), flash: this.flash });
+    if (this.post) this.post.render(this.scene, this.camera, { exposure: 0.78 * (this.hourEx || 0.92) / 0.92, time: this.realT, aoRadius: clamp(this.dist * 0.012, 1.4, 7), flash: this.flash });
     else this.gl.render(this.scene, this.camera);
     this.drawOverlay(ui); this.drawDossierMark(ui);
   },

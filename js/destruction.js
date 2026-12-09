@@ -382,7 +382,7 @@ Object.assign(Renderer.prototype, {
 });
 
 // ===== explosions, impacts and muzzle blasts =====
-FxSim.prototype.spawn = function (o) { if (this.p.length > 4600) return; o.t = 0; o.vx = o.vx || 0; o.vy = o.vy || 0; o.vz = o.vz || 0; o.rot = o.rot === undefined ? Math.random() * TAU : o.rot; this.p.push(o); };
+FxSim.prototype.spawn = function (o) { if (this.p.length > (this.r.q.fx || 4600)) return; o.t = 0; o.vx = o.vx || 0; o.vy = o.vy || 0; o.vz = o.vz || 0; o.rot = o.rot === undefined ? Math.random() * TAU : o.rot; this.p.push(o); };
 FxSim.prototype.explosion = function (x, y, r, big) {
   const R = this.r, m = R.m, h = R.hAt(x, y), k = clamp(r / 8, 0.4, 2.6), sk = Math.sqrt(k), t = m.inside(x, y) ? m.typeAt(x, y) : T.GRASS;
   const water = t === T.WATER, hard = t === T.ROAD || t === T.RUBBLE || t === T.BUILDING || t === T.WALL || t === T.BRIDGE;

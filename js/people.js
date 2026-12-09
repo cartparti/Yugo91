@@ -99,15 +99,23 @@ function drawPortrait(cv, s) {
   // backdrop: photo-studio grey-green with vignette
   const bg = c.createRadialGradient(W * 0.5, H * 0.38, 10, W * 0.5, H * 0.5, W * 0.85); bg.addColorStop(0, '#9a9b8c'); bg.addColorStop(1, '#4e5048'); c.fillStyle = bg; c.fillRect(0, 0, W, H);
   const cx = W / 2, sk = L.skin, hair = L.hair.map((v, i) => lerp(v, 0.62, L.grey));
-  const uni = hex(s.col), helm = s.helmet ? hex(s.helmet) : null;
+  const kit = s.kit || { head: s.helmet ? 'm59' : 'bare', camo: 'm77', gear: 'none' }, uni = hex(s.col), hg = hex(s.helmet || '#333333');
+  const helm = kit.head === 'm59' || kit.head === 'm1' ? hg : null, capped = kit.head !== 'bare' && !helm;
   // shoulders + collar
   c.fillStyle = rgb(uni, 0.9); c.beginPath(); c.moveTo(0, H); c.lineTo(0, H * 0.86); c.quadraticCurveTo(W * 0.12, H * 0.72, cx - W * 0.16, H * 0.7); c.lineTo(cx + W * 0.16, H * 0.7); c.quadraticCurveTo(W * 0.88, H * 0.72, W, H * 0.86); c.lineTo(W, H); c.fill();
   c.fillStyle = rgb(uni, 0.7); c.beginPath(); c.moveTo(cx - W * 0.17, H * 0.7); c.lineTo(cx, H * 0.86); c.lineTo(cx - W * 0.05, H * 0.7); c.fill(); c.beginPath(); c.moveTo(cx + W * 0.17, H * 0.7); c.lineTo(cx, H * 0.86); c.lineTo(cx + W * 0.05, H * 0.7); c.fill();
+  const cm = CAMO[kit.camo]; if (cm && kit.camo !== 'm77' && kit.camo !== 'black' && kit.camo !== 'civvy') { // print pattern over the shoulders
+    c.save(); c.beginPath(); c.moveTo(0, H); c.lineTo(0, H * 0.86); c.quadraticCurveTo(W * 0.12, H * 0.72, cx - W * 0.16, H * 0.7); c.lineTo(cx + W * 0.16, H * 0.7); c.quadraticCurveTo(W * 0.88, H * 0.72, W, H * 0.86); c.lineTo(W, H); c.clip();
+    const st = kit.camo === 'tiger' ? 1 : kit.camo === 'flecktarn' ? 2 : 0;
+    for (let i = 0; i < 70; i++) { c.fillStyle = cm.sw[1 + (i % (cm.sw.length - 1))]; c.beginPath(); const x = r() * W, y = H * 0.66 + r() * H * 0.36; if (st === 1) c.ellipse(x, y, W * 0.09, H * 0.014, (r() - 0.5) * 0.4, 0, TAU); else if (st === 2) c.arc(x, y, W * 0.012 + r() * W * 0.01, 0, TAU); else c.ellipse(x, y, W * (0.025 + r() * 0.05), H * (0.012 + r() * 0.03), r() * 3, 0, TAU); c.fill(); }
+    c.restore();
+  }
+  if (kit.gear === 'm70' || kit.gear === 'chest') { c.strokeStyle = kit.gear === 'm70' ? '#3b2717' : '#3e402a'; c.lineWidth = W * 0.035; c.beginPath(); c.moveTo(cx - W * 0.3, H * 0.76); c.lineTo(cx - W * 0.26, H); c.moveTo(cx + W * 0.3, H * 0.76); c.lineTo(cx + W * 0.26, H); c.stroke(); }
   // neck
   c.fillStyle = rgb(sk, 0.82); c.fillRect(cx - W * 0.085, H * 0.56, W * 0.17, H * 0.17);
   c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(cx - W * 0.085, H * 0.56, W * 0.17, H * 0.04);
   // long hair behind the head
-  if (L.longHair && !helm) { c.fillStyle = rgb(hair); c.beginPath(); c.ellipse(cx, H * 0.48, W * 0.27, H * 0.3, 0, 0, TAU); c.fill(); }
+  if (L.longHair && !helm && kit.head !== 'knit') { c.fillStyle = rgb(hair); c.beginPath(); c.ellipse(cx, H * 0.48, W * 0.27, H * 0.3, 0, 0, TAU); c.fill(); }
   // head
   const fw = W * 0.2 * L.faceW, fh = H * 0.235, fy = H * 0.41;
   c.fillStyle = rgb(sk); c.beginPath(); c.ellipse(cx, fy, fw, fh, 0, 0, TAU); c.fill();
@@ -139,14 +147,20 @@ function drawPortrait(cv, s) {
   if (L.scar) { c.strokeStyle = 'rgba(150,80,70,.6)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(cx + fw * 0.5, fy - fh * 0.35); c.lineTo(cx + fw * 0.66, fy + fh * 0.1); c.stroke(); }
   // helmet or hair
   if (helm) {
-    c.fillStyle = rgb(helm); c.beginPath(); c.ellipse(cx, fy - fh * 0.42, fw * 1.32, fh * 0.78, 0, Math.PI, TAU); c.fill();
-    c.fillStyle = rgb(helm, 0.75); c.beginPath(); c.ellipse(cx, fy - fh * 0.4, fw * 1.42, fh * 0.12, 0, 0, TAU); c.fill();
+    const m1 = kit.head === 'm1';
+    c.fillStyle = rgb(helm); c.beginPath(); c.ellipse(cx, fy - fh * (m1 ? 0.36 : 0.42), fw * (m1 ? 1.24 : 1.32), fh * (m1 ? 0.84 : 0.78), 0, Math.PI, TAU); c.fill();
+    c.fillStyle = rgb(helm, 0.75); c.beginPath(); c.ellipse(cx, fy - fh * (m1 ? 0.34 : 0.4), fw * (m1 ? 1.3 : 1.48), fh * (m1 ? 0.08 : 0.13), 0, 0, TAU); c.fill();
     c.fillStyle = 'rgba(255,255,230,.12)'; c.beginPath(); c.ellipse(cx - fw * 0.4, fy - fh * 0.85, fw * 0.5, fh * 0.18, -0.3, 0, TAU); c.fill();
     c.strokeStyle = 'rgba(20,18,12,.8)'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - fw * 1.0, fy - fh * 0.35); c.quadraticCurveTo(cx - fw * 0.85, fy + fh * 0.9, cx, fy + fh * 1.12); c.quadraticCurveTo(cx + fw * 0.85, fy + fh * 0.9, cx + fw * 1.0, fy - fh * 0.35); c.stroke(); // chin strap
   } else {
     c.fillStyle = rgb(hair); c.beginPath(); c.ellipse(cx, fy - fh * 0.55, fw * 1.05, fh * 0.55, 0, Math.PI * 0.95, TAU + Math.PI * 0.05); c.fill();
     c.beginPath(); c.moveTo(cx - fw * 1.02, fy - fh * 0.3); c.quadraticCurveTo(cx - fw * 0.4, fy - fh * 0.85 + r() * fh * 0.2, cx + fw * 1.02, fy - fh * 0.3); c.lineTo(cx + fw * 1.02, fy - fh * 0.6); c.lineTo(cx - fw * 1.02, fy - fh * 0.6); c.fill();
-    if (s.squad.faction === 'KTO' && r() < 0.5) { c.fillStyle = rgb(uni, 0.6); c.beginPath(); c.ellipse(cx, fy - fh * 0.62, fw * 1.1, fh * 0.42, 0, Math.PI, TAU); c.fill(); } // field cap
+    const hc = rgb(hg);
+    if (kit.head === 'titovka') { c.fillStyle = hc; c.beginPath(); c.moveTo(cx - fw * 1.08, fy - fh * 0.5); c.lineTo(cx - fw * 0.9, fy - fh * 0.98); c.lineTo(cx + fw * 0.9, fy - fh * 0.98); c.lineTo(cx + fw * 1.08, fy - fh * 0.5); c.fill(); c.fillStyle = rgb(hg, 0.75); c.fillRect(cx - fw * 1.08, fy - fh * 0.6, fw * 2.16, fh * 0.1);
+      c.fillStyle = '#b3160f'; c.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? fh * 0.05 : fh * 0.12; c.lineTo(cx + Math.cos(a) * rr, fy - fh * 0.76 + Math.sin(a) * rr); } c.fill(); }
+    else if (kit.head === 'beret') { c.fillStyle = hc; c.beginPath(); c.ellipse(cx + fw * 0.25, fy - fh * 0.72, fw * 1.25, fh * 0.32, -0.12, 0, TAU); c.fill(); c.fillRect(cx - fw * 1.02, fy - fh * 0.66, fw * 2.04, fh * 0.12); c.fillStyle = '#c9a43a'; c.beginPath(); c.arc(cx - fw * 0.55, fy - fh * 0.68, fh * 0.07, 0, TAU); c.fill(); }
+    else if (kit.head === 'bandana') { c.fillStyle = hc; c.beginPath(); c.ellipse(cx, fy - fh * 0.58, fw * 1.04, fh * 0.48, 0, Math.PI, TAU); c.fill(); c.fillRect(cx - fw * 1.04, fy - fh * 0.62, fw * 2.08, fh * 0.16); }
+    else if (kit.head === 'knit') { c.fillStyle = hc; c.beginPath(); c.ellipse(cx, fy - fh * 0.56, fw * 1.1, fh * 0.62, 0, Math.PI, TAU); c.fill(); c.fillStyle = rgb(hg, 0.8); c.fillRect(cx - fw * 1.1, fy - fh * 0.62, fw * 2.2, fh * 0.2); }
   }
   // dirt and grime
   for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(60,45,30,${r() * 0.12})`; c.beginPath(); c.arc(cx + (r() - 0.5) * fw * 2, fy + (r() - 0.3) * fh * 1.6, r() * 3 + 1, 0, TAU); c.fill(); }
