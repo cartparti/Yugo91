@@ -485,6 +485,14 @@ body.touch .pmhud{max-width:45vw}
  #deploy .dbox{padding:9px 12px;gap:6px 12px}#deploy b{font-size:19px}#deploy span{font-size:12.5px}
  body.touch .pmhud{top:calc(env(safe-area-inset-top) + 100px);bottom:auto;max-width:90vw}
 }
+
+/* cover marker on each man in the selection panel: a small shield, solid for heavy cover, hollow for light */
+.man{position:relative}
+.man .cv{position:absolute;top:-2px;right:6px;width:9px;height:11px;clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%);pointer-events:none}
+.man .cv-heavy{background:#9fd07a}
+.man .cv-light{background:linear-gradient(#e2b149,#e2b149) top/100% 45% no-repeat,rgba(226,177,73,.35)}
+.man .cv-none{background:rgba(240,110,80,.55);clip-path:circle(35%)}
+.man .cv.dk{animation:cvdk .5s ease-in-out infinite alternate}@keyframes cvdk{to{opacity:.35}}
 </style>
 </head>
 <body>
@@ -685,6 +693,7 @@ body.touch .pmhud{max-width:45vw}
 <script src="js/data.js"></script>
 <script src="js/kit.js"></script>
 <script src="js/map.js"></script>
+<script src="js/cover.js"></script>
 <script src="js/people.js"></script>
 <script src="js/units.js"></script>
 <script src="js/game.js"></script>

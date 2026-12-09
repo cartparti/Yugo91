@@ -414,9 +414,10 @@ class UI {
     if (units.length === 1) {
       const u = units[0];
       if (u.kind === 'squad') {
-        el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b><span class="st st-${u.state}">${u.state}</span>${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
+        const lv = u.live, inC = lv.filter(s => s.covReal && s.cov < 0.78).length;
+        el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b><span class="st st-${u.state}">${u.state}</span>${u.holdFire ? '<span class="st">hold fire</span>' : ''}${u.th && lv.length ? `<span class="st ${inC >= lv.length * 0.6 ? 'st-ok' : 'st-pinned'}">${inC}/${lv.length} in cover</span>` : ''}</div>
         <div class="meters"><label>Suppression<i><s style="width:${u.sup | 0}%;background:#f0b050"></s></i></label><label>Morale<i><s style="width:${clamp(u.morale, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
-        <div class="men">${u.soldiers.map(s => `<div class="man ${s.alive ? '' : 'dead'}${this.dz === s ? ' dz' : ''}" data-sid="${s.id}" title="${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)} (${s.p.age}) · ${esc(s.role)}: ${esc(s.w.name)}${s.at ? ` + ${esc(s.at.name)} ×${s.atAmmo}` : ''}${s.alive ? '' : ' · KIA'} · click for file"><span class="hb"><s class="${s.hp < 60 ? 'bl' : ''}" style="height:${Math.max(0, s.hp) | 0}%"></s></span><span class="ab">${abbr(s)}</span></div>`).join('')}</div>`;
+        <div class="men">${u.soldiers.map(s => `<div class="man ${s.alive ? '' : 'dead'}${this.dz === s ? ' dz' : ''}" data-sid="${s.id}" title="${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)} (${s.p.age}) · ${esc(s.role)}: ${esc(s.w.name)}${s.at ? ` + ${esc(s.at.name)} ×${s.atAmmo}` : ''}${s.alive ? (s.covReal ? ` · ${coverWord(s.cov)} cover${s.covSrc ? ' (' + esc(s.covSrc) + ')' : ''}` : '') : ' · KIA'} · click for file"><span class="hb"><s class="${s.hp < 60 ? 'bl' : ''}" style="height:${clamp(s.hp, 0, 100) | 0}%"></s></span>${s.alive && s.covReal ? `<i class="cv cv-${coverWord(s.cov)}${s.duck ? ' dk' : ''}"></i>` : ''}<span class="ab">${abbr(s)}</span></div>`).join('')}</div>`;
       } else {
         const a = u.def.armor;
         el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b>${u.immobile ? '<span class="st st-pinned">immobilised</span>' : ''}${u.gunDmg ? '<span class="st st-pinned">gun damaged</span>' : ''}${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
@@ -436,7 +437,7 @@ class UI {
   renderDossier(force) {
     const s = this.dz; if (!s || $('dossier').hidden) return;
     const g = this.game, p = s.p, f = FACTIONS[s.squad.faction] || FACTIONS.FNA, mine = s.squad.team === 0, known = mine || !s.alive, cnd = conditionOf(s);
-    const key = `${s.id}|${p.pv || 0}|${s.alive}|${Math.round(s.hp)}|${Math.floor(g.time / 5)}|${s.atAmmo}|${Math.round(s.fear / 5)}|${activityOf(s)}`;
+    const key = `${s.id}|${p.pv || 0}|${s.alive}|${Math.round(s.hp)}|${Math.floor(g.time / 5)}|${s.atAmmo}|${Math.round(s.fear / 5)}|${activityOf(s)}|${s.covReal ? coverWord(s.cov) : ""}${s.covSrc || ""}`;
     if (!force && key === this.dzKey) return; this.dzKey = key;
     const picKey = `${s.id}|${p.wounds.length}|${s.alive}|${known}`;
     if (this.dzPic !== picKey) { this.dzPic = picKey; const cv = $('dzpic'); drawPortrait(cv, s); if (!known) { const c = cv.getContext('2d'); c.fillStyle = 'rgba(20,20,18,.55)'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#e8e0c8'; c.font = 'bold 26px "Courier New",monospace'; c.textAlign = 'center'; c.fillText('UNKNOWN', cv.width / 2, cv.height * 0.55); } }
@@ -454,7 +455,7 @@ class UI {
     if (known) html += `<div class="dz-sec"><h4>Personal particulars</h4><dl class="dz-grid">
       <dt>Born</dt><dd>${E(p.dob)}, ${E(p.born)}</dd><dt>Age</dt><dd>${p.age}</dd><dt>Height</dt><dd>${p.height} cm · ${p.weight} kg</dd><dt>Blood group</dt><dd>${p.blood}</dd>
       <dt>Before the war</dt><dd>${E(p.job)}</dd><dt>Service</dt><dd>${E(p.enlisted)}</dd><dt>Family</dt><dd>${E(p.family)}</dd></dl></div>`;
-    html += `<div class="dz-sec"><h4>Condition</h4><div style="display:flex;justify-content:space-between"><span>${E(cnd.t)}</span><span>${Math.max(0, Math.round(s.hp))}%</span></div><div class="dz-hp ${s.hp > 60 ? 'ok' : ''}"><s style="width:${clamp(s.hp, 0, 100)}%"></s></div>${s.alive ? `<div style="display:flex;justify-content:space-between"><span>Nerve${known ? '' : ' (observed)'}</span><span>${E(activityOf(s))}</span></div><div class="dz-hp ${s.fear < 50 ? 'ok' : ''}"><s style="width:${clamp(100 - s.fear, 2, 100)}%"></s></div>` : ''}${wl || '<div class="dz-w" style="color:#3d6a2c">No wounds recorded</div>'}
+    html += `<div class="dz-sec"><h4>Condition</h4><div style="display:flex;justify-content:space-between"><span>${E(cnd.t)}</span><span>${Math.max(0, Math.round(s.hp))}%</span></div><div class="dz-hp ${s.hp > 60 ? 'ok' : ''}"><s style="width:${clamp(s.hp, 0, 100)}%"></s></div>${s.alive ? `<div style="display:flex;justify-content:space-between"><span>Nerve${known ? '' : ' (observed)'}</span><span>${E(activityOf(s))}</span></div><div class="dz-hp ${s.fear < 50 ? 'ok' : ''}"><s style="width:${clamp(100 - s.fear, 2, 100)}%"></s></div>${known && s.covReal ? `<div style="display:flex;justify-content:space-between"><span>Position</span><span>${coverWord(s.cov) === 'none' ? 'Exposed' : (coverWord(s.cov) === 'heavy' ? 'Heavy cover' : 'Light cover') + (s.covSrc ? ', ' + E(s.covSrc) : '')}</span></div>` : ''}` : ''}${wl || '<div class="dz-w" style="color:#3d6a2c">No wounds recorded</div>'}
       ${!s.alive && p.died ? `<div class="dz-died"><b>${E(p.died.cause)}</b> at ${clockStr(p.died.t)}${p.died.by ? `, by ${E(p.died.by)}` : ''}.${s.body ? '' : ''}</div>` : ''}</div>`;
     html += `<div class="dz-sec"><h4>Equipment</h4><dl class="dz-grid"><dt>Weapon</dt><dd>${E((kitLines(s).find(l => l[0] === 'Weapon') || [0, s.w.name])[1].split(' · ')[0])}${s.ammo !== Infinity && s.w.ammo ? ` · ${s.ammo} rds` : ''}</dd>${s.at ? `<dt>Anti-tank</dt><dd>${E(s.at.name)} ×${s.atAmmo}</dd>` : ''}${kitLines(s).filter(l => l[0] !== 'Weapon').map(l => `<dt>${l[0]}</dt><dd>${E(l[1])}</dd>`).join('')}</dl></div>`;
     if (known) html += `<div class="dz-sec"><h4>Combat record</h4><div class="dz-kills"><div><b>${p.kills}</b><span>Kills</span></div><div><b>${p.shots}</b><span>Rounds</span></div><div><b>${acc}%</b><span>Hit rate</span></div><div><b>${Math.floor(tib / 60)}:${String(Math.floor(tib % 60)).padStart(2, '0')}</b><span>In action</span></div></div>
@@ -533,13 +534,16 @@ const TIPS = [
   'Artillery takes several seconds to land and scatters widely. Keep your own men clear.',
   'A burning wreck blocks sight. Use the smoke to cross open ground.',
   'Holding more flags than the enemy bleeds their reserves every second.',
-  'Squads that stop moving look for the best cover nearby on their own.',
+  'Squads that stop pick cover facing the enemy: walls, houses, rubble, hedge banks, wrecks and folds in the ground. Cover only counts from the side it faces.',
+  'If a squad is flanked it shifts position on its own. Hit it from two sides to pry it loose, or throw a grenade over the wall.',
 ];
 function activityOf(s) {
   if (!s.alive) return '';
   const now = G.time;
   if (s.cower) return 'Cowering, frozen';
   if (s.evade && now >= s.evade.t0) return 'Scrambling from a grenade';
+  if (s.duck) return 'Ducking behind cover';
+  if ((s.hold || s.dash) && s.moving) return 'Dashing for cover';
   if (s.moving) return s.pose === 'prone' ? 'Crawling' : s.run ? 'Running' : s.pose === 'crouch' ? 'Moving crouched' : 'Advancing';
   if (now - s.lastShot < 2) return s.pose === 'prone' ? 'Firing, prone' : 'Firing';
   if (s.fear > 70) return 'Pinned down';

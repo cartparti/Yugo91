@@ -173,7 +173,7 @@ class PointMan {
     if (best || bveh) { const tx = best ? best.x : bveh.x, ty = best ? best.y : bveh.y, f = map.fireLine(s.x, s.y, zh, tx, ty, best ? (best.pose === 'prone' ? 0.3 : 1.1) : 1.5); if (f < 1) { ex = s.x + (tx - s.x) * f; ey = s.y + (ty - s.y) * f; best = null; bveh = null; } }
     else { const f = map.fireLine(s.x, s.y, zh, ex, ey, 0.2); if (f < 1) { ex = s.x + (ex - s.x) * f; ey = s.y + (ey - s.y) * f; } }
     if (best) {
-      const cov = TP[map.typeAt(best.x, best.y)].cover;
+      const cov = coverVs(best.x, best.y, s.x, s.y) * (best.duck ? 0.5 : 1); best.squad.underFire(s);
       if (RNG() < Math.max(0.15, cov)) { best.hit(w.dmg * rand(0.8, 1.2), s); ex = best.x; ey = best.y; s.p.hits = (s.p.hits || 0); }
       else { ex = best.x + rand(-0.6, 0.6); ey = best.y + rand(-0.6, 0.6); }
       this.sq.forced = best.squad; this.sq.forcedT = g.time;
@@ -217,7 +217,9 @@ class PointMan {
     this.hudT = (this.hudT || 0) - 1; if (this.hudT > 0 && !force) return; this.hudT = 6;
     const lw = this.launcher ? s.at.name + ` · ${s.atAmmo} left` : `${s.reloadT > 0 ? 'Reloading…' : s.mag + ' / ' + this.pw.mag}`;
     $('pmammo').innerHTML = `<b>${esc(this.launcher ? '' : (WEAPON_MODEL_NAME[s.kit && s.kit.model] || s.w.name).split(' (')[0])}</b> ${lw}${s.nades ? ` · <span>${s.nades} grenade${s.nades > 1 ? 's' : ''}</span>` : ''}${s.at && s.atAmmo && !this.launcher ? ` · <span>${esc(s.at.name)} ×${s.atAmmo} [2]</span>` : ''}`;
-    $('pmnerve').style.width = clamp(100 - s.fear, 2, 100) + '%'; $('pmnerve').parentElement.dataset.l = s.fear > 70 ? 'Terrified' : s.fear > 40 ? 'Shaken' : 'Steady';
+    $('pmnerve').style.width = clamp(100 - s.fear, 2, 100) + '%'; const th = s.squad.th; let cw = '';
+    if (th) { const m = coverVs(s.x, s.y, th.x, th.y), k = coverWord(m); cw = k === 'none' ? ' · Exposed' : ` · ${k} cover${COVER_SRC ? ': ' + COVER_SRC : ''}`; }
+    $('pmnerve').parentElement.dataset.l = (s.fear > 70 ? 'Terrified' : s.fear > 40 ? 'Shaken' : 'Steady') + cw;
     $('pmhint').textContent = this.ui.touch ? (this.sq.pmFollow ? 'Squad following you' : 'Squad holding') : `WASD move · mouse aim · LMB fire · RMB aim · Shift sprint · C stance · G grenade · R reload · F ${this.sq.pmFollow ? 'hold' : 'follow'} · V command`;
   }
 }

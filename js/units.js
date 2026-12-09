@@ -76,6 +76,7 @@ class Squad {
     this.seen = false; this.seenT = -99; this.lastX = x; this.lastY = y;
     this.sight = this.def.sight || 340; this.stealth = this.def.stealth || 1;
     this.slots = null; this.engaged = 0;
+    this.th = null; this.fireT = -99; this.cvT = rand(1, 3); this.bphase = 0; this.bT = rand(2, 4); this.bN = 0;
   }
   get live() { return this.soldiers.filter(s => s.alive); }
   hasAT() { return this.soldiers.some(s => s.alive && s.at && s.atAmmo > 0); }
@@ -88,6 +89,28 @@ class Squad {
     for (const s of this.soldiers) s.goDelay = s.react * rand(0.6, 1.6);
   }
   stop() { this.path = null; this.forced = null; this.slots = null; this.anchor.x = this.x; this.anchor.y = this.y; }
+  // someone is shooting at us: remember where from, even if we cannot see him
+  underFire(src) { if (!src || src.x === undefined) return; this.fireX = src.x; this.fireY = src.y; this.fireT = G.time; }
+  // the point the squad has to take cover against: the enemies it can see, weighted by closeness, and the last muzzle flashes
+  threat() {
+    let wx = 0, wy = 0, ws = 0;
+    for (const e of this.targets) if (e.d < 520) { const w = (e.u.kind === 'veh' ? 1.6 : 1) / (e.d + 30); wx += e.u.x * w; wy += e.u.y * w; ws += w; }
+    if (G.time - this.fireT < 12) { const w = 2.2 / (dist(this.x, this.y, this.fireX, this.fireY) + 30); wx += this.fireX * w; wy += this.fireY * w; ws += w; }
+    return ws ? { x: wx / ws, y: wy / ws } : null;
+  }
+  // best spot near one man: cover against the threat first, then a field of fire, then not too far off his line
+  nearCover(s, R, th, fx, fy) {
+    const map = G.map; let best = null, bs = 1e9;
+    const cx0 = Math.floor(s.x / CS), cy0 = Math.floor(s.y / CS);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const cx = cx0 + dx, cy = cy0 + dy; if (cx < 1 || cy < 1 || cx >= map.gw - 1 || cy >= map.gh - 1) continue;
+      const i = cy * map.gw + cx; if (map.costs[0][i] === Infinity) continue;
+      const x = cx * CS + CS / 2, y = cy * CS + CS / 2, dd = Math.hypot(x - s.x, y - s.y); if (dd > R * CS + 2) continue;
+      const sc = coverVs(x, y, th.x, th.y) * 10 + dd * 0.12 + (fx !== undefined ? dist(x, y, fx, fy) * 0.05 : 0);
+      if (sc < bs) { bs = sc; best = { x: x + rand(-1, 1), y: y + rand(-1, 1) }; }
+    }
+    return best;
+  }
   attack(u) { this.forced = u; if (this.path && this.mode !== 'fast') this.path = null; this.slots = null; }
   suppress(v) { this.sup = Math.min(100, this.sup + v); if (v > 3) this.morale -= v * 0.06; for (const s of this.soldiers) if (s.alive) s.fear = Math.min(100, s.fear + v * (0.1 + Math.random() * 0.25) / s.courage); }
   update(dt) {
@@ -112,11 +135,18 @@ class Squad {
     }
     // movement of anchor
     const speedMult = this.state === 'pinned' ? 0.25 : this.state === 'suppressed' ? 0.7 : 1;
+    // assault moves stop to fight when they meet the enemy, go to ground in cover, and after a while push on by bounds
+    if (this.targets.some(t => t.d < 380)) this.contactT = G.time;
+    const contactNear = this.mode === 'amove' && this.path && this.state !== 'broken' && (G.time - (this.contactT ?? -99) < 6 || G.time - this.fireT < 4);
+    if (contactNear) { this.haltT = (this.haltT || 0) + dt; if (this.pushT > 0) this.pushT -= dt; else if (this.haltT > 14 && this.state === 'ok' && this.morale > 50) { this.pushT = rand(6, 9); this.haltT = 0; } }
+    else { this.haltT = 0; this.pushT = 0; }
+    const wasHalted = this.halted; this.halted = contactNear && !(this.pushT > 0);
+    if (wasHalted !== this.halted) this.slots = null;
     if (this.path && this.pi < this.path.length) {
       const base = this.mode === 'fast' || this.state === 'broken' ? 5.0 : 3.0;
       const c = G.map.costs[0][G.map.idx(this.anchor.x, this.anchor.y)];
       let lag = 0; for (const s of live) lag = Math.max(lag, dist(s.x, s.y, this.anchor.x, this.anchor.y));
-      const engagedHalt = this.mode === 'amove' && this.targets.some(t => t.d < 380) && this.state !== 'broken';
+      const engagedHalt = this.halted;
       const sp = engagedHalt ? 0 : base * speedMult / Math.min(c, 4) * (lag > 22 ? 0.15 : 0.95);
       let move = sp * dt;
       while (move > 0 && this.pi < this.path.length) {
@@ -129,7 +159,7 @@ class Squad {
       if (this.pi >= this.path.length) { this.path = null; this.slots = null; }
     }
     // slots
-    let moving = !!this.path;
+    let moving = !!this.path && !this.halted;
     const pm = this.pmS && this.pmS.alive ? this.pmS : null;
     if (pm) { // the point man leads: the others trail him in a loose wedge, or go to ground around him when he stops
       this.path = null; this.anchor.x = pm.x; this.anchor.y = pm.y;
@@ -169,25 +199,60 @@ class Squad {
     } else if (!this.slots) this.takeCover(live);
     // targets
     this.tgtT -= dt;
-    if (this.tgtT <= 0) { this.tgtT = 0.5 + rand(0, 0.2); this.acquire(); }
-    for (const s of live) this.updateSoldier(s, dt, moving, speedMult, live);
-  }
-  takeCover(live) {
-    const map = G.map, used = new Set();
-    const n = live.length, perp = this.heading + Math.PI / 2;
-    this.slots = true;
-    live.forEach((s, i) => {
-      const o = (i - (n - 1) / 2) * 4.5;
-      const bx = this.anchor.x + Math.cos(perp) * o, by = this.anchor.y + Math.sin(perp) * o;
-      let best = null, bs = 1e9;
-      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
-        const x = bx + dx * CS, y = by + dy * CS; if (!map.inside(x, y)) continue;
-        const i2 = map.idx(x, y); if (used.has(i2) || map.costs[0][i2] === Infinity) continue;
-        const sc = TP[map.t[i2]].cover * 10 + Math.hypot(dx, dy) * 0.9;
-        if (sc < bs) { bs = sc; best = i2; }
+    if (this.tgtT <= 0) { this.tgtT = 0.5 + rand(0, 0.2); this.acquire(); this.th = this.threat(); }
+    // settled squads keep checking their position: flanked, or caught where there is no cover, they move
+    if (!moving && this.slots && this.state !== 'broken') {
+      this.cvT -= dt;
+      if (this.cvT <= 0) {
+        this.cvT = rand(2.2, 3.4);
+        const th = this.th, group = pm ? live.filter(s => s !== pm) : live;
+        if (th && group.length && G.time - (this.coverT || 0) > 5) {
+          const a = Math.atan2(th.y - this.y, th.x - this.x);
+          let poor = 0; for (const s of group) if (coverVs(s.tx, s.ty, th.x, th.y) > 0.8) poor++;
+          if (!this.coverReal || Math.abs(angDiff(a, this.coverA)) > 0.85 || (poor > group.length * 0.6 && G.time - this.coverT > 20)) {
+            if (this.coverReal && Math.abs(angDiff(a, this.coverA)) > 0.85 && this.team === G.playerTeam) G.log(`${this.name} is being flanked and shifts position.`, this.team);
+            this.takeCover(group);
+          }
+        }
       }
-      if (best !== null) { used.add(best); s.tx = (best % map.gw) * CS + CS / 2 + rand(-1, 1); s.ty = ((best / map.gw) | 0) * CS + CS / 2 + rand(-1, 1); }
-      else { s.tx = bx; s.ty = by; }
+    }
+    // fire and manoeuvre: on the move under fire the squad splits in two, one half bounds while the other covers it
+    if (moving) { this.bT -= dt; if (this.bT <= 0) { this.bphase ^= 1; this.bN++; this.bT = this.state === 'pinned' ? rand(4, 6) : rand(2.8, 4.4); } }
+    live.forEach((s, i) => this.updateSoldier(s, dt, moving, speedMult, live, i));
+  }
+  // the squad settles: every man picks a spot that shields him from the threat, can still shoot at it,
+  // keeps a few metres from his mates (one grenade, one burst) and stays near his place in the line
+  takeCover(live) {
+    const map = G.map, used = [], n = live.length;
+    let th = this.th || this.threat(); const real = !!th;
+    if (!th) th = { x: this.anchor.x + Math.cos(this.heading) * 200, y: this.anchor.y + Math.sin(this.heading) * 200 };
+    this.slots = true; this.coverT = G.time; this.coverReal = real;
+    this.coverA = Math.atan2(th.y - this.anchor.y, th.x - this.anchor.x);
+    const perp = this.coverA + Math.PI / 2, foe = this.targets.length ? this.targets[0].u : null, R = real ? 5 : 4;
+    const acx = Math.floor(this.anchor.x / CS), acy = Math.floor(this.anchor.y / CS);
+    live.forEach((s, i) => {
+      const o = (i - (n - 1) / 2) * 4.5, bx = this.anchor.x + Math.cos(perp) * o, by = this.anchor.y + Math.sin(perp) * o;
+      const cands = [];
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const cx = Math.floor(bx / CS) + dx, cy = Math.floor(by / CS) + dy;
+        if (cx < 1 || cy < 1 || cx >= map.gw - 1 || cy >= map.gh - 1 || Math.abs(cx - acx) > R + 3 || Math.abs(cy - acy) > R + 3) continue;
+        const ci = cy * map.gw + cx; if (map.costs[0][ci] === Infinity) continue;
+        const x = cx * CS + CS / 2, y = cy * CS + CS / 2, dd = Math.hypot(dx, dy); if (dd > R + 0.5) continue;
+        let sc = coverVs(x, y, th.x, th.y) * 10 + dd * 0.55;
+        for (const u of used) { const q = dist(u.x, u.y, x, y); if (q < 4.5) sc += (4.5 - q) * 1.6; }
+        cands.push({ x, y, sc });
+      }
+      cands.sort((a, b) => a.sc - b.sc);
+      // a spot that cannot see the enemy is only good for hiding; riflemen want to shoot back
+      if (foe) for (let k = 0; k < Math.min(5, cands.length); k++) { const c = cands[k]; if (!map.los(c.x, c.y, 1.3, foe.x, foe.y, foe.kind === 'veh' ? 2 : 1.4)) c.sc += s.w.type === 'mortar' ? -1 : 2.4; }
+      let best = null; for (let k = 0; k < Math.min(5, cands.length); k++) if (!best || cands[k].sc < best.sc) best = cands[k];
+      if (best) {
+        // two men can share a long wall cell: shift the second along it
+        const twin = used.some(u => dist(u.x, u.y, best.x, best.y) < 1.5), sh = twin ? 1.8 : 0;
+        const p = { x: best.x + Math.cos(perp) * sh + rand(-0.8, 0.8), y: best.y + Math.sin(perp) * sh + rand(-0.8, 0.8) };
+        used.push(p); s.tx = p.x; s.ty = p.y;
+      } else { s.tx = bx; s.ty = by; used.push({ x: bx, y: by }); }
+      s.hold = null;
     });
   }
   acquire() {
@@ -201,7 +266,7 @@ class Squad {
     this.targets = list.slice(0, 6);
     if (this.forced && !this.forced.alive) this.forced = null;
   }
-  updateSoldier(s, dt, moving, speedMult, live) {
+  updateSoldier(s, dt, moving, speedMult, live, si) {
     if (s.pm) { // driven by the player: only his nerve and the timers run here
       s.fear = Math.max(0, s.fear - dt * (4 + 4 * s.courage) * (this.sup < 30 ? 1.4 : 0.4));
       s.reveal = Math.max(0, s.reveal - dt); s.flash = Math.max(0, s.flash - dt); return;
@@ -213,27 +278,52 @@ class Squad {
     if (s.evade) { if (now >= s.evade.t1) s.evade = null; else if (now >= s.evade.t0) { tx = s.evade.x; ty = s.evade.y; evading = true; } }
     // settled men fidget: shuffle to a better spot, shift their weight
     if (!moving && !evading) { s.idleT -= dt; if (s.idleT <= 0) { s.idleT = rand(5, 14); if (!near && Math.random() < 0.5) { const nx = s.tx + rand(-1.4, 1.4), ny = s.ty + rand(-1.4, 1.4); if (map.passable(nx, ny, 'foot') && TP[map.typeAt(nx, ny)].cover <= TP[map.typeAt(s.tx, s.ty)].cover + 0.05) { s.tx = nx; s.ty = ny; tx = nx; ty = ny; } } } }
-    const d = dist(s.x, s.y, tx, ty);
+    let d = dist(s.x, s.y, tx, ty);
+    // how well is he covered against the threat right now (also shown on the HUD)
+    s.covT = (s.covT || 0) - dt;
+    if (s.covT <= 0) { s.covT = rand(0.6, 1); const th = this.th; s.cov = th ? coverVs(s.x, s.y, th.x, th.y) : TP[map.typeAt(s.x, s.y)].cover; s.covSrc = COVER_SRC; s.covReal = !!th; }
+    // in cover under fire, men duck down and come back up to shoot, each to his own rhythm
+    s.duckT = (s.duckT || 0) - dt;
+    const inCover = s.cov < 0.62 && d < 1.5 && s.covReal;
+    if (!inCover || evading) s.duck = false;
+    else if (s.duckT <= 0) {
+      const f = s.fear + this.sup * 0.45;
+      if (s.duck) { s.duck = false; s.duckT = rand(2, 4.5) * s.courage; }
+      else if (f > 32 * s.courage && (near || G.time - this.fireT < 3)) { s.duck = true; s.duckT = rand(0.7, 1.5) + f / 70; }
+      else s.duckT = rand(0.4, 1);
+    }
     // under fire on the move, men bound: rush, drop, rush, each to his own rhythm
     let rush = true;
-    if (moving && !evading && this.state === 'suppressed' && this.mode !== 'fast') { s.boundT -= dt; if (s.boundT <= 0) { s.bounding = !s.bounding; s.boundT = s.bounding ? rand(1.2, 2.6) : rand(2.6, 4.8); } rush = !s.bounding; }
+    const contact = this.state !== 'ok' || (this.mode === 'amove' && near) || G.time - this.fireT < 4;
+    if (moving && !evading && contact && this.mode !== 'fast' && this.state !== 'broken' && !this.pmS) {
+      // the covering half (or everyone, when pinned) drops into the nearest cover and shoots; the other half runs
+      const cover = this.state === 'pinned' || (si % 2) !== this.bphase;
+      if (cover) {
+        if (!s.hold || s.holdN !== this.bN) { s.holdN = this.bN; const th = this.th || { x: s.x + Math.cos(this.heading) * 100, y: s.y + Math.sin(this.heading) * 100 }; s.hold = this.nearCover(s, 2, th, s.tx, s.ty) || { x: s.x, y: s.y }; }
+        tx = s.hold.x; ty = s.hold.y;
+      } else s.hold = null;
+    } else s.hold = null;
+    if (s.hold) d = dist(s.x, s.y, tx, ty);
     const started = evading || !moving || now - (this.orderT || -9) > s.goDelay;
     s.moving = d > 0.6 && started && rush;
-    // pose: decided by each man, with his own reaction time
+    // caught in the open with cover a short run away: get up and sprint for it rather than crawl under fire
+    const dash = s.moving && !evading && (!moving || s.hold) && d > 2.5 && d < 30 && (s.cov ?? 1) > 0.7 && s.fear < 92 * s.courage && this.state !== 'broken';
+    s.dash = dash;    // pose: decided by each man, with his own reaction time
     s.poseT -= dt;
     if (s.poseT <= 0) {
       s.poseT = s.react * rand(0.6, 1.4) + 0.2;
-      const f = s.fear + this.sup * 0.3, cov = TP[map.typeAt(s.x, s.y)].cover;
+      const f = s.fear + this.sup * 0.3, cov = s.cov ?? TP[map.typeAt(s.x, s.y)].cover;
       s.cower = !s.moving && !evading && f > 95 * s.courage && s.courage < 1.25;
-      if (s.moving) s.pose = evading || this.mode === 'fast' || this.state === 'broken' ? 'stand' : this.state === 'pinned' ? 'prone' : (this.state === 'suppressed' || f > 60 * s.courage) ? 'crouch' : 'stand';
+      if (s.moving) s.pose = evading || s.dash || this.mode === 'fast' || this.state === 'broken' ? (s.dash && f > 60 * s.courage ? 'crouch' : 'stand') : this.state === 'pinned' ? 'prone' : (this.state === 'suppressed' || f > 60 * s.courage) ? 'crouch' : 'stand';
       else if (f > 70 * s.courage || (wounded && near)) s.pose = 'prone';
       else if (near || s.target) s.pose = cov < 0.5 ? (s.kneeler ? 'crouch' : 'stand') : f > 28 * s.courage ? 'prone' : 'crouch';
       else s.pose = s.kneeler ? 'crouch' : 'stand';
     }
+    if (s.duck) s.pose = 'prone';
     if (s.moving) {
-      s.run = evading || this.mode === 'fast' || this.state === 'broken' || (moving && d > 9 && s.pose !== 'prone');
+      s.run = evading || s.dash || this.mode === 'fast' || this.state === 'broken' || (moving && d > 9 && s.pose !== 'prone');
       const base = s.run ? 5.6 : 3.4, c = map.costs[0][map.idx(s.x, s.y)];
-      const sp = base * (evading ? 1 : speedMult) * s.fit * (wounded ? 0.72 : 1) / Math.min(c === Infinity ? 1 : c, 4) * (d > 8 && !s.run ? 1.2 : 1);
+      const sp = base * (evading || s.dash ? 1 : speedMult) * s.fit * (wounded ? 0.72 : 1) / Math.min(c === Infinity ? 1 : c, 4) * (d > 8 && !s.run ? 1.2 : 1);
       const step = Math.min(d, sp * dt);
       let nx = s.x + (tx - s.x) / d * step, ny = s.y + (ty - s.y) / d * step;
       if (!map.passable(nx, ny, 'foot')) { nx = s.x + (nx - s.x) * 0.3; ny = s.y; if (!map.passable(nx, ny, 'foot')) { nx = s.x; ny = s.y + (ty - s.y) / d * step * 0.3; } }
@@ -258,7 +348,7 @@ class Squad {
     s.reveal = Math.max(0, s.reveal - dt); s.flash = Math.max(0, s.flash - dt);
     // fire
     s.cd -= dt; s.atCd -= dt; s.gcd -= dt;
-    if (this.holdFire || (this.mode === 'fast' && moving) || this.state === 'broken' || s.cower || (s.evade && now >= s.evade.t0)) return;
+    if (this.holdFire || (this.mode === 'fast' && moving) || this.state === 'broken' || s.cower || s.duck || (s.evade && now >= s.evade.t0)) return;
     // AT
     if (s.at && s.atAmmo > 0 && s.atCd <= 0) {
       const t = this.pickTarget(s, s.at, true);
@@ -274,10 +364,10 @@ class Squad {
     const t = this.pickTarget(s, s.w, false);
     if (!t) { s.cd = 0.3; return; }
     // grenade
-    if (s.gcd <= 0 && t.kind === 'sold' && dist(s.x, s.y, t.x, t.y) < 28 && TP[map.typeAt(t.x, t.y)].cover < 0.7) {
+    if (s.gcd <= 0 && t.kind === 'sold' && dist(s.x, s.y, t.x, t.y) < 30 && coverVs(t.x, t.y, s.x, s.y) < 0.7) {
       s.gcd = rand(15, 25); G.throwGrenade(s, t.x, t.y); s.cd = 1.5; return;
     }
-    this.fireSmall(s, t, moving);
+    this.fireSmall(s, t, s.moving);
   }
   pickTarget(s, w, isAT) {
     const cands = [];
@@ -293,8 +383,11 @@ class Squad {
       } else {
         if (isAT && (TP[G.map.typeAt(u.x, u.y)].cover > 0.5 || s.atAmmo < 2 || u.live.length < 2)) continue;
         // pick a visible soldier
+        // the easiest and most dangerous man first: exposed, moving, firing, carrying the MG or the rocket
         let best = null, bd = 1e9;
-        for (const o of u.soldiers) { if (!o.alive) continue; const dd = dist(s.x, s.y, o.x, o.y); if (dd < bd && dd < w.range && G.soldierVisible(o, this.team) && s.canSee(o)) { bd = dd; best = o; } }
+        for (const o of u.soldiers) { if (!o.alive) continue; const dd = dist(s.x, s.y, o.x, o.y); if (dd >= w.range || dd > bd + 160) continue;
+          const sc = dd * (0.45 + coverVs(o.x, o.y, s.x, s.y) * poseCover(o)) / ((o.w.type === 'mg' ? 1.3 : 1) * (o.at && o.atAmmo ? 1.25 : 1) * (G.time - o.lastShot < 1.5 ? 1.15 : 1) * (o.moving ? 1.15 : 1));
+          if (sc < bd && G.soldierVisible(o, this.team) && s.canSee(o)) { bd = sc; best = o; } }
         if (best) return best;
       }
     }
@@ -323,7 +416,7 @@ class Squad {
       for (let i = 0; i < (w.burst || 1); i++) if (RNG() < w.acc * fall * mult * 1.5) G.hitVehicle(t, s.x, s.y, w.pen, w.dmg * 0.15, s);
       t.shake(0.3);
     } else {
-      const cov = TP[G.map.typeAt(t.x, t.y)].cover * (t.squad.state !== 'ok' ? 0.7 : 1) * (t.moving ? 0.85 : 1);
+      const cov = coverVs(t.x, t.y, s.x, s.y) * poseCover(t) * (t.moving ? 0.85 : 1); t.squad.underFire(s);
       let hits = 0;
       for (let i = 0; i < (w.burst || 1); i++) if (RNG() < w.acc * fall * mult * cov) hits++;
       for (let i = 0; i < hits; i++) t.hit(w.dmg * rand(0.7, 1.3), s);
@@ -490,12 +583,12 @@ class Vehicle {
       let hits = 0;
       for (let i = 0; i < (w.burst || 1); i++) {
         const s = RNG() < 0.6 ? s0 : pick(live);
-        const cov = TP[G.map.typeAt(s.x, s.y)].cover * (t.state !== 'ok' ? 0.7 : 1);
+        const cov = coverVs(s.x, s.y, this.x, this.y) * poseCover(s);
         if (RNG() < acc * cov) { s.hit(w.dmg * rand(0.7, 1.3), this, w.name); hits++; }
       }
       if (w.he && RNG() < 0.5) G.explode(s0.x + rand(-3, 3), s0.y + rand(-3, 3), { r: w.he.r, dmg: w.he.dmg * 0.4 }, this, true);
       G.tracer(mx, my, s0.x + rand(-3, 3), s0.y + rand(-3, 3), w.type);
-      t.suppress((w.sup || 8) * (w.burst || 1) * (hits ? 1.4 : 1));
+      t.suppress((w.sup || 8) * (w.burst || 1) * (hits ? 1.4 : 1)); t.underFire(this);
     }
   }
 }

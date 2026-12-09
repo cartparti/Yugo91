@@ -224,10 +224,11 @@ class Game {
       if (dd < r * 3) { sq.suppress(55 * (1 - dd / (r * 3)) + 8); for (const m of sq.soldiers) if (m.alive) { const dm = dist(m.x, m.y, x, y); if (dm < r * 3) { m.fear = Math.min(100, m.fear + 40 * (1 - dm / (r * 3)) / m.courage); m.startleT = this.time; m.poseT = Math.min(m.poseT, 0.1 + m.react * 0.5); } } }
       for (const s of sq.soldiers) {
         if (!s.alive) continue; const d = dist(s.x, s.y, x, y); if (d > r) continue;
-        const ti = map.idx(s.x, s.y); let cov = TP[map.t[ti]].cover;
-        if (map.t[ti] === T.BUILDING) cov = map.bid[ti] === bIn ? 1.1 : 0.45;
-        if (map.t[ti] === T.FOREST) cov = 0.85; // tree bursts
-        if (sq.state !== 'ok') cov *= 0.7;
+        // walls and banks shield from the blast on the far side; flat on the ground the fragments go over you
+        const ti = map.idx(s.x, s.y); let cov = d < 1.5 ? 1 : coverVs(s.x, s.y, x, y);
+        if (map.t[ti] === T.BUILDING) cov = map.bid[ti] === bIn ? 1.1 : Math.min(cov, 0.45);
+        if (map.t[ti] === T.FOREST) cov = Math.max(cov, 0.85); // tree bursts
+        cov *= s.pose === 'prone' || s.duck ? 0.7 : s.pose === 'crouch' ? 0.88 : 1;
         this.blastCtx = { x, y, r, w: src && src.kind === 'sold' ? (src.w.type === 'mortar' ? src.w.name + ' bomb' : src.at && small ? src.at.name : 'hand grenade') : src && src.kind === 'veh' ? (r > 6 ? 'a high-explosive shell' : 'cannon fire') : 'artillery fire' };
         s.hit(he.dmg * (1 - d / r) * cov * rand(0.7, 1.4), src); this.blastCtx = null;
       }
@@ -356,6 +357,7 @@ class AICommander {
     const want = flags.map(f => ({ f, prio: f.owner === team ? 0.3 : f.owner === -1 ? 1 : 1.3 }));
     for (const u of mine) {
       if (u.kind === 'squad' && (u.state === 'broken' || u.def.cost === 0)) continue;
+      if (u.kind === 'squad' && this.flank(u, mine)) continue;
       if (u.path) continue;
       if (u.kind === 'veh' && u.immobile) continue;
       const here = flags.find(f => dist(f.x, f.y, u.x, u.y) < 40);
@@ -374,5 +376,31 @@ class AICommander {
       if (u.def.icon === 'mor' || u.def.icon === 'sn') { tx = lerp(u.x, best.x, 0.5); ty = lerp(u.y, best.y, 0.5); }
       u.order(tx, ty, 'amove'); u.dest = { x: tx, y: ty };
     }
+  }
+  // a squad stuck in a firefight with an enemy dug in behind cover sends someone round the side,
+  // while another squad (or the rest of the line) keeps the enemy's heads down
+  flank(u, mine) {
+    const g = G, e = u.targets.length ? u.targets[0].u : null;
+    if (!u.halted || u.haltT < 9 || !e || e.kind !== 'squad' || u.state === 'pinned' || g.time - (u.flankT || -99) < 40) return false;
+    if (u.def.icon === 'mor' || u.def.icon === 'sn' || u.def.icon === 'mg') return false;
+    const el = e.live; if (!el.length) return false;
+    const covNow = el.reduce((a, s) => a + coverVs(s.x, s.y, u.x, u.y), 0) / el.length;
+    if (covNow > 0.6) return false;
+    if (mine.some(m => m !== u && m.flankOn === e && g.time - m.flankT < 40)) return false;
+    // someone has to keep firing: a second squad in contact, or a big enough squad to split its fire
+    const base = mine.some(m => m !== u && m.kind && m.targets && m.targets.some(t => t.u === e));
+    if (!base && this.diff < 1) return false;
+    const D = dist(u.x, u.y, e.x, e.y), a = Math.atan2(u.y - e.y, u.x - e.x), R = clamp(D * 0.7 + 25, 60, 140);
+    let best = null, bs = covNow + 0.18;
+    for (const side of [-1, 1]) for (const k of [1.2, 1.55]) {
+      const fx = e.x + Math.cos(a + side * k) * R, fy = e.y + Math.sin(a + side * k) * R;
+      if (!g.map.inside(fx, fy) || !g.map.passable(fx, fy, 'foot')) continue;
+      const sc = el.reduce((acc, s) => acc + coverVs(s.x, s.y, fx, fy), 0) / el.length;
+      if (sc > bs) { bs = sc; best = { x: fx, y: fy }; }
+    }
+    if (!best) return false;
+    u.order(best.x, best.y, 'move'); u.dest = best; u.flankT = g.time; u.flankOn = e;
+    if (g.visibleTo(u, g.playerTeam)) g.log(`Enemy ${u.name} is working round your flank!`, 1 - g.playerTeam);
+    return true;
   }
 }
