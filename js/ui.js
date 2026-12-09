@@ -1,0 +1,507 @@
+'use strict';
+// ---------- input, HUD, main loop ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+class UI {
+  constructor() {
+    this.sel = new Set(); this.marks = []; this.order = null; this.artyMode = null; this.groups = {};
+    this.mouse = { x: 0, y: 0 }; this.mouseIn = false; this.box = null; this.keys = {};
+    this.speed = 1; this.paused = false; this.sfx = new Sfx();
+    this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window && innerWidth < 1000;
+    document.body.classList.toggle('touch', this.touch);
+    this.choice = { faction: 'FNA', diff: 1, gfx: loadPref('gfx') || (this.touch || innerWidth < 900 ? 'low' : 'high'), gore: loadPref('gore') || 'full' };
+    this.bindStart();
+    this.setupInstall();
+  }
+  bindStart() {
+    document.querySelectorAll('[data-fac]').forEach(b => b.addEventListener('click', () => { this.choice.faction = b.dataset.fac; document.querySelectorAll('[data-fac]').forEach(x => x.classList.toggle('on', x === b)); }));
+    document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { this.choice.diff = +b.dataset.diff; document.querySelectorAll('[data-diff]').forEach(x => x.classList.toggle('on', x === b)); }));
+    document.querySelectorAll('[data-gfx]').forEach(b => { b.classList.toggle('on', b.dataset.gfx === this.choice.gfx); b.addEventListener('click', () => { this.choice.gfx = b.dataset.gfx; savePref('gfx', b.dataset.gfx); document.querySelectorAll('[data-gfx]').forEach(x => x.classList.toggle('on', x === b)); }); });
+    $('seed').value = Math.floor(Math.random() * 9000 + 1000);
+    document.querySelectorAll('[data-gore]').forEach(b => { b.classList.toggle('on', b.dataset.gore === this.choice.gore); b.addEventListener('click', () => { this.choice.gore = b.dataset.gore; savePref('gore', b.dataset.gore); document.querySelectorAll('[data-gore]').forEach(x => x.classList.toggle('on', x === b)); }); });
+    $('go').addEventListener('click', () => this.start());
+    $('again').addEventListener('click', () => { $('end').hidden = true; $('start').hidden = false; });
+    $('helpbtn').addEventListener('click', () => $('help').hidden = !$('help').hidden);
+    $('helpclose').addEventListener('click', () => $('help').hidden = true);
+  }
+  start() {
+    $('start').hidden = true; $('loading').hidden = false;
+    $('ltip').textContent = pick(TIPS);
+    setTimeout(() => {
+      if (!this.sfx.ac) this.sfx.init();
+      const seed = parseInt($('seed').value, 10) || 1234;
+      if (this.touch && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      this.game = new Game({ faction: this.choice.faction, diff: this.choice.diff, seed, gfx: this.choice.gfx, gore: this.choice.gore });
+      this.cv = $('cv');
+      try { this.r = new Renderer(this.cv, this.game); }
+      catch (err) { console.error(err); $('loading').hidden = true; $('glerr').hidden = false; return; }
+      this.r.resize();
+      if (this.choice.faction === 'KTO') { /* player always west */ }
+      this.game.onSound = (k, x, y, f) => { this.sfx.play(k, x, y, this.r.cam, f); if ((k === 'bigboom' || k === 'boom') && dist(x, y, this.r.cam.x, this.r.cam.y) < 250) this.r.shake = Math.min(6, this.r.shake + (k === 'bigboom' ? 4 : 2)); };
+      this.sel.clear();
+      this.buildPanels();
+      if (!this.bound) { this.bindInput(); this.bound = true; }
+      $('loading').hidden = true; $('hud').hidden = false;
+      this.game.log(`Secure the villages along the river. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.`, 0);
+      this.last = performance.now(); this.acc = 0; this.lastPolys = null;
+      if (!this.loopOn) { this.loopOn = true; requestAnimationFrame(t => this.loop(t)); }
+    }, 30);
+  }
+  buildPanels() {
+    const g = this.game, fac = g.playerFaction, F = FACTIONS[fac];
+    $('facname').textContent = F.short;
+    $('enname').textContent = `Opposing: ${FACTIONS[g.aiFaction].name}`;
+    $('roster').innerHTML = ROSTER[fac].map(k => { const u = UNITS[k]; return `<button class="ru" data-buy="${k}" title="${esc(u.desc)}"><span class="ico ico-${u.icon}"></span><span class="rn">${esc(u.name)}</span><span class="rc">${u.cost}</span><i class="cdbar"></i></button>`; }).join('');
+    $('arty').innerHTML = ARTY[fac].map(a => `<button class="ru art" data-arty="${a.id}" title="${esc(a.desc)}"><span class="ico ico-art"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
+    $('roster').querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => { if (!g.buy(0, b.dataset.buy)) this.flashMsg('Not enough command points or still on cooldown'); }));
+    $('arty').querySelectorAll('[data-arty]').forEach(b => b.addEventListener('click', () => { this.artyMode = this.artyMode === b.dataset.arty ? null : b.dataset.arty; this.order = null; this.updateCursor(); }));
+    $('flags').innerHTML = g.map.flags.map((f, i) => `<span class="fl" data-fi="${i}" data-l="${f.letter}">${f.letter}</span>`).join('');
+    $('flags').querySelectorAll('[data-fi]').forEach(b => b.addEventListener('click', () => { const f = g.map.flags[+b.dataset.fi]; this.r.cam.x = f.x; this.r.cam.y = f.y; }));
+  }
+  flashMsg(m) { const e = $('toast'); e.textContent = m; e.classList.add('show'); clearTimeout(this.tt); this.tt = setTimeout(() => e.classList.remove('show'), 1600); }
+  updateCursor() { this.cv.style.cursor = this.artyMode ? 'crosshair' : this.order ? 'cell' : 'default'; document.querySelectorAll('[data-arty]').forEach(b => b.classList.toggle('armed', b.dataset.arty === this.artyMode)); document.querySelectorAll('[data-ord]').forEach(b => b.classList.toggle('armed', b.dataset.ord === this.order)); }
+  bindInput() {
+    const cv = $('cv');
+    window.addEventListener('resize', () => this.r && this.r.resize());
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+        cv.addEventListener('mouseleave', () => { this.mouseIn = false; });
+    cv.addEventListener('mousemove', e => {
+      const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top; this.mouseIn = true;
+      if (this.drag) { if (this.drag.btn === 1 || this.drag.pan) { this.r.panScreen(-e.movementX, -e.movementY); } else if (this.drag.btn === 0 && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 6) this.box = { x0: Math.min(this.drag.x, this.mouse.x), y0: Math.min(this.drag.y, this.mouse.y), x1: Math.max(this.drag.x, this.mouse.x), y1: Math.max(this.drag.y, this.mouse.y) }; }
+      this.hover();
+    });
+    cv.addEventListener('mousedown', e => {
+      cv.focus();
+      const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top;
+      if (e.button === 0 && this.artyMode) { this.placeArty(); return; }
+      if (e.button === 0 && this.order) { this.command(e.shiftKey); return; }
+      this.drag = { x: this.mouse.x, y: this.mouse.y, btn: e.button, pan: e.button === 0 && this.keys[' '] };
+    });
+    window.addEventListener('mouseup', e => {
+      if (!this.drag) return;
+      const d = this.drag; this.drag = null;
+      if (d.btn === 0 && !d.pan) { if (this.box) this.boxSelect(e.shiftKey); else this.clickSelect(e.shiftKey); this.box = null; }
+      else if (d.btn === 2) { if (this.artyMode) { this.artyMode = null; this.updateCursor(); } else this.command(e.shiftKey, e.ctrlKey || e.altKey); }
+    });
+    cv.addEventListener('dblclick', e => {
+      const u = this.unitAt(this.mouse.x, this.mouse.y); if (!u || u.team !== 0) return;
+      for (const o of this.game.units) if (o.team === 0 && o.type === u.type) this.sel.add(o);
+      this.refreshSel();
+    });
+    cv.addEventListener('wheel', e => {
+      e.preventDefault(); this.r.zoomAt(e.deltaY < 0 ? 1 / 1.15 : 1.15, this.mouse.x, this.mouse.y);
+    }, { passive: false });
+    const mini = $('mini');
+    const miniGo = e => { const r = mini.getBoundingClientRect(); this.r.cam.x = (e.clientX - r.left) / r.width * this.game.map.W; this.r.cam.y = (e.clientY - r.top) / r.height * this.game.map.H; };
+    mini.addEventListener('mousedown', e => { if (e.button === 2) { const r = mini.getBoundingClientRect(); const wx = (e.clientX - r.left) / r.width * this.game.map.W, wy = (e.clientY - r.top) / r.height * this.game.map.H; this.issueMove(wx, wy, e.ctrlKey ? 'fast' : 'move'); return; } miniGo(e); this.miniDrag = true; });
+    mini.addEventListener('contextmenu', e => e.preventDefault());
+    window.addEventListener('mousemove', e => { if (this.miniDrag) miniGo(e); });
+    window.addEventListener('mouseup', () => this.miniDrag = false);
+    window.addEventListener('keydown', e => {
+      if (!this.game || e.target.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase(); this.keys[k] = true;
+      if (k === ' ') { e.preventDefault(); }
+      if (k === 'p' || k === 'pause') this.togglePause();
+      if (k === 'escape') { if (this.dz && !this.order && !this.artyMode) this.closeDossier(); this.order = null; this.artyMode = null; this.updateCursor(); if (!$('help').hidden) $('help').hidden = true; }
+      if (k === 'a' && !e.ctrlKey) this.setOrder('amove');
+      if (k === 'f') this.setOrder('fast');
+      if (k === 'r') this.setOrder('reverse');
+      if (k === 'q') this.r.rotate(-1);
+      if (k === 'e') this.r.rotate(1);
+      if (k === 's') this.doStop();
+      if (k === 'h') this.toggleHold();
+      if (k === 'x') this.setOrder('attack');
+      if (k === '+' || k === '=') this.setSpeed(Math.min(3, this.speed + 1));
+      if (k === '-') this.setSpeed(Math.max(1, this.speed - 1));
+      if (/^[1-9]$/.test(k)) {
+        if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.groups[k] = [...this.sel]; this.flashMsg(`Group ${k} set`); }
+        else if (this.groups[k]) { const now = performance.now(); const grp = this.groups[k].filter(u => u.alive); if (this.lastGrp === k && now - this.lastGrpT < 350 && grp.length) { this.r.cam.x = grp[0].x; this.r.cam.y = grp[0].y; } this.sel = new Set(grp); this.lastGrp = k; this.lastGrpT = now; this.refreshSel(); }
+      }
+      if (k === 'tab') { e.preventDefault(); const mine = this.game.units.filter(u => u.team === 0); if (mine.length) { this.cyc = ((this.cyc || 0) + 1) % mine.length; const u = mine[this.cyc]; this.sel = new Set([u]); this.r.cam.x = u.x; this.r.cam.y = u.y; this.refreshSel(); } }
+    });
+    window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
+    document.querySelectorAll('[data-ord]').forEach(b => b.addEventListener('click', () => {
+      const o = b.dataset.ord;
+      if (o === 'stop') this.doStop(); else if (o === 'hold') this.toggleHold(); else this.setOrder(o);
+    }));
+    $('pause').addEventListener('click', () => this.togglePause());
+    $('rotbtn').addEventListener('click', () => this.r.rotate(1));
+    document.querySelectorAll('[data-spd]').forEach(b => b.addEventListener('click', () => this.setSpeed(+b.dataset.spd)));
+    $('vol').addEventListener('input', e => this.sfx.setVol(+e.target.value));
+    $('spdcyc').addEventListener('click', () => this.setSpeed(this.speed % 3 + 1));
+    $('drawer').addEventListener('click', () => { const o = $('side').classList.toggle('open'); $('drawer').classList.toggle('on', o); });
+    $('fsbtn').addEventListener('click', () => { const d = document; if (d.fullscreenElement) d.exitFullscreen().catch(() => {}); else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => this.flashMsg('Full screen is not available here')); else this.flashMsg('Full screen is not available here'); });
+    $('dzclose').addEventListener('click', () => this.closeDossier());
+    $('dzprev').addEventListener('click', () => this.cycleDossier(-1));
+    $('dznext').addEventListener('click', () => this.cycleDossier(1));
+    $('dzfollow').addEventListener('click', () => { this.follow = this.follow ? null : this.dz; $('dzfollow').classList.toggle('on', !!this.follow); });
+    $('sel').addEventListener('pointerdown', e => { const m = e.target.closest('[data-sid]'); if (!m) return; const id = +m.dataset.sid; for (const u of this.sel) if (u.soldiers) { const s = u.soldiers.find(x => x.id === id); if (s) { this.openDossier(s); break; } } });
+    $('selall').addEventListener('click', () => { this.sel = new Set(this.game.units.filter(u => u.team === 0)); this.refreshSel(); });
+    $('selnone').addEventListener('click', () => { this.sel.clear(); this.order = null; this.artyMode = null; this.updateCursor(); this.refreshSel(); });
+    this.bindTouch();
+  }
+  // ---- touch: tap select / tap ground to move, one-finger drag pans, long-press + drag box-selects,
+  //      pinch zooms, two-finger drag pans, two-finger twist rotates
+  bindTouch() {
+    const cv = $('cv'), T = { pts: new Map() };
+    const pos = t => { const r = cv.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+    const two = () => { const [a, b] = [...T.pts.values()]; return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x) }; };
+    cv.addEventListener('touchstart', e => {
+      e.preventDefault(); if (!this.game) return;
+      this.touch = true; document.body.classList.add('touch'); this.mouseIn = false; $('tip').hidden = true;
+      for (const t of e.changedTouches) T.pts.set(t.identifier, pos(t));
+      clearTimeout(T.lp);
+      if (T.pts.size === 1) {
+        const p = [...T.pts.values()][0];
+        T.mode = 'tap'; T.x0 = p.x; T.y0 = p.y; T.t0 = performance.now(); T.lx = p.x; T.ly = p.y;
+        T.lp = setTimeout(() => { if (T.mode === 'tap') { T.mode = 'box'; navigator.vibrate && navigator.vibrate(15); this.flashMsg('Drag to box-select'); } }, 420);
+      } else if (T.pts.size === 2) { T.mode = 'pinch'; this.box = null; T.g = two(); }
+    }, { passive: false });
+    cv.addEventListener('touchmove', e => {
+      e.preventDefault(); if (!this.game) return;
+      for (const t of e.changedTouches) if (T.pts.has(t.identifier)) T.pts.set(t.identifier, pos(t));
+      if (T.mode === 'pinch' && T.pts.size >= 2) {
+        const g = two(), o = T.g;
+        if (g.d > 10 && o.d > 10) this.r.zoomAt(o.d / g.d, g.mx, g.my);
+        this.r.panScreen(o.mx - g.mx, o.my - g.my);
+        let da = g.ang - o.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+        if (Math.abs(da) < 0.5) this.r.twist(-da);
+        T.g = g; return;
+      }
+      if (T.pts.size !== 1) return;
+      const p = [...T.pts.values()][0];
+      if (T.mode === 'tap' && Math.hypot(p.x - T.x0, p.y - T.y0) > 12) { T.mode = 'pan'; clearTimeout(T.lp); }
+      if (T.mode === 'pan') { this.r.panScreen(T.lx - p.x, T.ly - p.y); }
+      else if (T.mode === 'box') { this.box = { x0: Math.min(T.x0, p.x), y0: Math.min(T.y0, p.y), x1: Math.max(T.x0, p.x), y1: Math.max(T.y0, p.y) }; }
+      T.lx = p.x; T.ly = p.y;
+    }, { passive: false });
+    const end = e => {
+      e.preventDefault(); if (!this.game) return;
+      clearTimeout(T.lp);
+      const last = T.pts.size === 1 ? [...T.pts.values()][0] : null;
+      for (const t of e.changedTouches) T.pts.delete(t.identifier);
+      if (T.pts.size > 0) { if (T.mode === 'pinch') T.mode = 'done'; return; }
+      if (e.type === 'touchcancel') { T.mode = null; this.box = null; return; }
+      if (T.mode === 'tap' && last) { this.mouse.x = last.x; this.mouse.y = last.y; this.tap(); }
+      else if (T.mode === 'box') {
+        if (this.box && this.box.x1 - this.box.x0 + this.box.y1 - this.box.y0 > 20) this.boxSelect(true);
+        else if (last) { this.mouse.x = last.x; this.mouse.y = last.y; const u = this.unitAt(last.x, last.y, 0); if (u) { if (this.sel.has(u)) this.sel.delete(u); else this.sel.add(u); this.refreshSel(); } else this.issueMoveAt('fast'); }
+        this.box = null;
+      }
+      T.mode = null;
+    };
+    cv.addEventListener('touchend', end, { passive: false });
+    cv.addEventListener('touchcancel', end, { passive: false });
+    // minimap: tap to look, with units selected tap-and-hold to send them there
+    const mini = $('mini');
+    mini.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0], r = mini.getBoundingClientRect(); this.r.cam.x = (t.clientX - r.left) / r.width * this.game.map.W; this.r.cam.y = (t.clientY - r.top) / r.height * this.game.map.H; }, { passive: false });
+    mini.addEventListener('touchmove', e => { e.preventDefault(); const t = e.changedTouches[0], r = mini.getBoundingClientRect(); this.r.cam.x = clamp((t.clientX - r.left) / r.width, 0, 1) * this.game.map.W; this.r.cam.y = clamp((t.clientY - r.top) / r.height, 0, 1) * this.game.map.H; }, { passive: false });
+  }
+  // a single tap: arm-mode first, then own unit → select, enemy → attack, ground → move
+  tap() {
+    if (this.artyMode) { this.placeArty(); return; }
+    const own = this.unitAt(this.mouse.x, this.mouse.y, 0);
+    if (this.order) { this.command(false); return; }
+    const man = this.soldierAt(this.mouse.x, this.mouse.y);
+    if (man && (man.squad.team === 0 || !man.alive || !this.sel.size)) { if (man.alive && man.squad.team === 0) { this.sel.clear(); this.sel.add(man.squad); this.refreshSel(); } this.openDossier(man); return; }
+    if (own) { const now = performance.now(); if (this.lastTapU === own && now - this.lastTapT < 350) { for (const o of this.game.units) if (o.team === 0 && o.type === own.type) this.sel.add(o); } else { this.sel.clear(); this.sel.add(own); } this.lastTapU = own; this.lastTapT = now; this.refreshSel(); return; }
+    if (this.sel.size) this.command(false);
+  }
+  issueMoveAt(mode) { if (!this.sel.size) return; const w = this.r.s2w(this.mouse.x, this.mouse.y); if (w) this.issueMove(w[0], w[1], mode); }
+  // ---- app install: Claude desktop app (artifact) or browser PWA
+  setupInstall() {
+    const btn = $('install'), note = $('installnote');
+    // browser / PWA install (Chrome, Edge, Android) when hosted on a normal site
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault(); this.pwaPrompt = e;
+      if (btn.dataset.mode) return;
+      btn.dataset.mode = 'pwa'; btn.textContent = 'Install app'; btn.hidden = false;
+    });
+    if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* sandboxed */ } }
+    if (/iP(hone|ad|od)/.test(navigator.userAgent) && !navigator.standalone && location.protocol === 'https:') note.textContent = 'On iPhone or iPad: tap Share, then Add to Home Screen to install.';
+    btn.addEventListener('click', async () => {
+      const mode = btn.dataset.mode;
+      if (mode === 'pwa' && this.pwaPrompt) { this.pwaPrompt.prompt(); const r = await this.pwaPrompt.userChoice.catch(() => null); if (r && r.outcome === 'accepted') btn.hidden = true; return; }
+      if (!this.desktop) return;
+      const res = mode === 'open' ? await this.desktop.install.open().catch(() => 'failed') : await this.desktop.install.request().catch(() => 'failed');
+      if (res === 'installed') { if (this.desktop.install.open) { btn.dataset.mode = 'open'; btn.textContent = 'Open desktop app'; } else btn.hidden = true; note.textContent = 'Installed. Open Fault Line \'91 from your apps.'; }
+      else if (res === 'failed' || res === 'unavailable') note.textContent = 'The install did not go through. You can also use Install as app in this artifact\'s menu in the Claude desktop app.';
+    });
+    // Claude desktop app
+    if (!window.claude || !window.claude.use) return;
+    window.claude.use('desktop').then(async d => {
+      if (!d) return;
+      this.desktop = d;
+      if (d.app && d.app.dock) { // running inside the installed app's own window
+        d.app.dock.setIcon(drawAppIcon(256)).catch(() => {});
+        if (d.window) d.window.setOptions({ width: 1440, height: 900, minWidth: 960, minHeight: 600, backgroundColor: '#1d1d19' }).catch(() => {});
+        return;
+      }
+      const st = await d.install.state().catch(() => 'unavailable');
+      if (st === 'available') { btn.dataset.mode = 'desktop'; btn.textContent = 'Install desktop app'; btn.hidden = false; }
+      else if (st === 'installed' && d.install.open) { btn.dataset.mode = 'open'; btn.textContent = 'Open desktop app'; btn.hidden = false; }
+    }).catch(() => {});
+  }
+  setSpeed(s) { this.speed = s; $('spdcyc').textContent = s + '×'; document.querySelectorAll('[data-spd]').forEach(b => b.classList.toggle('on', +b.dataset.spd === s)); }
+  togglePause() { this.paused = !this.paused; $('pause').classList.toggle('on', this.paused); $('pausedtag').hidden = !this.paused; }
+  setOrder(o) { if (!this.sel.size) return; this.order = this.order === o ? null : o; this.artyMode = null; this.updateCursor(); }
+  doStop() { for (const u of this.sel) u.stop(); }
+  toggleHold() { const any = [...this.sel].some(u => !u.holdFire); for (const u of this.sel) u.holdFire = any; this.flashMsg(any ? 'Hold fire' : 'Fire at will'); this.refreshSel(); }
+  unitAt(sx, sy, team) {
+    const g = this.game; let best = null, bd = this.touch ? 26 : 12;
+    for (const u of g.units) {
+      if (team !== undefined && u.team !== team) continue;
+      if (u.team !== g.playerTeam && !g.visibleTo(u, g.playerTeam)) continue;
+      if (u.kind === 'veh') { const c = this.r.w2s(u.x, u.y, 1.2); const d = Math.hypot(c[0] - sx, c[1] - sy) - u.def.len * 1.2 * Math.min(3, 420 / this.r.dist); if (d < bd) { bd = d; best = u; } }
+      else for (const s of u.soldiers) { if (!s.alive) continue; if (u.team !== g.playerTeam && !g.soldierVisible(s, g.playerTeam)) continue; const c = this.r.w2s(s.x, s.y, 1); const d = Math.hypot(c[0] - sx, c[1] - sy); if (d < bd) { bd = d; best = u; } }
+      const m = this.r.w2s(u.x, u.y, u.kind === 'veh' ? 4.5 : 3.5);
+      if (Math.abs(sx - m[0]) < (this.touch ? 22 : 14) && Math.abs(sy - (m[1] - 14)) < (this.touch ? 16 : 9)) { best = u; bd = 0; }
+    }
+    return best;
+  }
+  // the individual soldier (alive or dead) under the cursor, when zoomed in far enough to see faces
+  soldierAt(sx, sy) {
+    const g = this.game, r = this.r; if (!g || r.dist > 340) return null;
+    let bd = clamp(2400 / r.dist, 7, 30) * (this.touch ? 1.5 : 1), best = null; const pt = g.playerTeam;
+    for (const sq of g.squads) for (const s of sq.soldiers) {
+      if (!s.alive || (sq.team !== pt && !g.soldierVisible(s, pt))) continue;
+      const c = r.w2s(s.x, s.y, 1.1); if (c[2] >= 1) continue; const d = Math.hypot(c[0] - sx, c[1] - sy); if (d < bd) { bd = d; best = s; }
+    }
+    for (const b of g.bodies) {
+      if (!b.s) continue; const st = r.anim && r.anim.get(b); if (st && st.gone) continue;
+      const c = r.w2s(b.x, b.y, 0.3); if (c[2] >= 1) continue; const d = Math.hypot(c[0] - sx, c[1] - sy) * 1.25; if (d < bd) { bd = d; best = b.s; }
+    }
+    return best;
+  }
+  clickSelect(add) {
+    const man = this.soldierAt(this.mouse.x, this.mouse.y);
+    if (man) { if (man.alive && man.squad.team === 0) { if (!add) this.sel.clear(); this.sel.add(man.squad); } this.openDossier(man); this.refreshSel(); return; }
+    const u = this.unitAt(this.mouse.x, this.mouse.y, 0);
+    if (!add) this.sel.clear();
+    if (u) { if (add && this.sel.has(u)) this.sel.delete(u); else this.sel.add(u); }
+    this.refreshSel();
+  }
+  boxSelect(add) {
+    if (!add) this.sel.clear();
+    const b = this.box;
+    for (const u of this.game.units) { if (u.team !== 0) continue; const [x, y] = this.r.w2s(u.x, u.y); if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) this.sel.add(u); }
+    this.refreshSel();
+  }
+  issueMove(wx, wy, mode) {
+    const units = [...this.sel].filter(u => u.alive);
+    if (!units.length) return;
+    // spread formation around target
+    const cx = units.reduce((s, u) => s + u.x, 0) / units.length, cy = units.reduce((s, u) => s + u.y, 0) / units.length;
+    const ang = Math.atan2(wy - cy, wx - cx) + Math.PI / 2;
+    units.forEach((u, i) => {
+      const o = (i - (units.length - 1) / 2) * (units.length > 1 ? 22 : 0);
+      let m = mode; if (m === 'reverse' && u.kind !== 'veh') m = 'move';
+      u.order(wx + Math.cos(ang) * o, wy + Math.sin(ang) * o, m);
+    });
+    const col = mode === 'fast' ? 'rgba(255,220,120,A)' : mode === 'amove' ? 'rgba(255,140,110,A)' : mode === 'reverse' ? 'rgba(200,160,255,A)' : 'rgba(170,240,140,A)';
+    this.marks.push({ x: wx, y: wy, t: performance.now(), col }); if (this.marks.length > 6) this.marks.shift();
+  }
+  command(shift, fast) {
+    if (!this.sel.size) return;
+    const w = this.r.s2w(this.mouse.x, this.mouse.y); if (!w) return;
+    const [wx, wy] = w;
+    const enemy = this.unitAt(this.mouse.x, this.mouse.y, 1);
+    if (enemy && this.order !== 'amove' && this.order !== 'reverse' && this.order !== 'fast') {
+      for (const u of this.sel) u.attack(enemy);
+      this.marks.push({ x: enemy.x, y: enemy.y, t: performance.now(), col: 'rgba(255,90,70,A)' });
+    } else if (this.order === 'attack') {
+      this.flashMsg('No visible enemy there');
+    } else this.issueMove(wx, wy, this.order || (fast ? 'fast' : 'move'));
+    if (!shift) { this.order = null; this.updateCursor(); }
+  }
+  placeArty() {
+    const w = this.r.s2w(this.mouse.x, this.mouse.y); if (!w) return;
+    const [wx, wy] = w;
+    if (!this.game.visibleArea(wx, wy, 0)) { this.flashMsg('Target must be in sight of your units'); return; }
+    if (!this.game.callArty(0, this.artyMode, wx, wy)) this.flashMsg('Not enough command points or battery reloading');
+    else { this.artyMode = null; this.updateCursor(); }
+  }
+  hover() {
+    if (!this.game) return;
+    const u = this.unitAt(this.mouse.x, this.mouse.y);
+    const tip = $('tip');
+    const w = this.r.s2w(this.mouse.x, this.mouse.y) || [-1, -1];
+    const [wx, wy] = w;
+    const t = this.game.map.inside(wx, wy) ? TP[this.game.map.typeAt(wx, wy)] : null;
+    let html = '';
+    const man = this.soldierAt(this.mouse.x, this.mouse.y);
+    if (man) {
+      const mine = man.squad.team === 0, p = man.p, cnd = conditionOf(man);
+      html = mine || !man.alive ? `<b>${esc(p.rank)} ${esc(p.first)} ${esc(p.last)}</b><span class="${mine ? 'tb' : 'tr'}">${mine ? 'Friendly' : 'Enemy'}</span><em>${esc(man.role)}, ${p.age} · ${esc(cnd.t)} · click for file</em>` : `<b>Enemy ${esc(man.role.toLowerCase())}</b><span class="tr">Enemy</span><em>${esc(man.w.name)} · click to observe</em>`;
+    } else if (u) {
+      const mine = u.team === 0;
+      html = `<b>${esc(u.name)}</b><span class="${mine ? 'tb' : 'tr'}">${mine ? 'Friendly' : 'Enemy'}</span>`;
+      if (u.kind === 'veh') html += `<em>Armour F/S/R ${u.def.armor.f}/${u.def.armor.s}/${u.def.armor.r} mm</em>`;
+      else html += `<em>${u.live.length} men · ${u.state}</em>`;
+    } else if (t) {
+      html = `<b>${t.n}</b><em>Cover ${Math.round((1 - t.cover) * 100)}% · Concealment ${Math.round((1 - t.conceal) * 100)}% · Elev ${Math.round(this.game.map.heightAt(wx, wy) + 180)} m</em>`;
+    }
+    tip.innerHTML = html; tip.hidden = !html || !this.mouseIn;
+    tip.style.transform = `translate(${Math.min(this.mouse.x + 16, this.cv.clientWidth - 230)}px,${this.mouse.y + 18}px)`;
+    this.cv.style.cursor = this.artyMode ? 'crosshair' : this.order ? 'cell' : u && u.team === 1 && this.sel.size ? 'crosshair' : 'default';
+  }
+  refreshSel() {
+    for (const u of [...this.sel]) if (!u.alive) this.sel.delete(u);
+    const units = [...this.sel];
+    const el = $('sel');
+    if (!units.length) { el.innerHTML = this.touch ? '<p class="empty">Tap a unit to select it. Press and hold, then drag, to box-select. Tap the ground to move, tap an enemy to attack.</p>' : '<p class="empty">Drag a box or click a marker to select. Right-click to move, right-click an enemy to attack.</p>'; return; }
+    if (units.length === 1) {
+      const u = units[0];
+      if (u.kind === 'squad') {
+        el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b><span class="st st-${u.state}">${u.state}</span>${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
+        <div class="meters"><label>Suppression<i><s style="width:${u.sup | 0}%;background:#f0b050"></s></i></label><label>Morale<i><s style="width:${clamp(u.morale, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
+        <div class="men">${u.soldiers.map(s => `<div class="man ${s.alive ? '' : 'dead'}${this.dz === s ? ' dz' : ''}" data-sid="${s.id}" title="${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)} (${s.p.age}) · ${esc(s.role)}: ${esc(s.w.name)}${s.at ? ` + ${esc(s.at.name)} ×${s.atAmmo}` : ''}${s.alive ? '' : ' · KIA'} · click for file"><span class="hb"><s class="${s.hp < 60 ? 'bl' : ''}" style="height:${Math.max(0, s.hp) | 0}%"></s></span><span class="ab">${abbr(s)}</span></div>`).join('')}</div>`;
+      } else {
+        const a = u.def.armor;
+        el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b>${u.immobile ? '<span class="st st-pinned">immobilised</span>' : ''}${u.gunDmg ? '<span class="st st-pinned">gun damaged</span>' : ''}${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
+        <div class="meters"><label>Hull integrity<i><s style="width:${clamp(u.hp / u.def.hp * 100, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
+        <div class="vstats"><span>Armour front <b>${a.f}</b> · side <b>${a.s}</b> · rear <b>${a.r}</b> mm</span><span>${u.guns.map(g => `${esc(g.w.name)}${g.ammo !== Infinity ? ' ×' + g.ammo : ''}`).join(' · ')}</span><span>Top speed ${Math.round(u.def.speed * 3.6)} km/h · sight ${u.def.sight} m</span></div>`;
+      }
+    } else {
+      el.innerHTML = `<div class="sh"><b>${units.length} units selected</b></div><div class="cards">${units.map(u => { const frac = u.kind === 'veh' ? u.hp / u.def.hp : u.live.length / u.soldiers.length; return `<div class="card"><span class="ico ico-${u.def.icon}"></span><span>${esc(u.name)}</span><i><s style="width:${clamp(frac * 100, 0, 100) | 0}%"></s></i></div>`; }).join('')}</div>`;
+    }
+  }
+  openDossier(s) {
+    this.dz = s; this.dzKey = ''; $('dossier').hidden = false; $('hud').classList.add('dzopen'); this.renderDossier(true);
+    if (this.follow && this.follow !== s) this.follow = s;
+  }
+  closeDossier() { this.dz = null; this.follow = null; $('dossier').hidden = true; $('hud').classList.remove('dzopen'); $('dzfollow').classList.remove('on'); this.refreshSel(); }
+  cycleDossier(d) { const s = this.dz; if (!s) return; const L = s.squad.soldiers, i = L.indexOf(s); this.openDossier(L[(i + d + L.length) % L.length]); if (this.follow) this.follow = this.dz; }
+  renderDossier(force) {
+    const s = this.dz; if (!s || $('dossier').hidden) return;
+    const g = this.game, p = s.p, f = FACTIONS[s.squad.faction] || FACTIONS.FNA, mine = s.squad.team === 0, known = mine || !s.alive, cnd = conditionOf(s);
+    const key = `${s.id}|${p.pv || 0}|${s.alive}|${Math.round(s.hp)}|${Math.floor(g.time / 5)}|${s.atAmmo}|${Math.round(s.fear / 5)}|${activityOf(s)}`;
+    if (!force && key === this.dzKey) return; this.dzKey = key;
+    const picKey = `${s.id}|${p.wounds.length}|${s.alive}|${known}`;
+    if (this.dzPic !== picKey) { this.dzPic = picKey; const cv = $('dzpic'); drawPortrait(cv, s); if (!known) { const c = cv.getContext('2d'); c.fillStyle = 'rgba(20,20,18,.55)'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#e8e0c8'; c.font = 'bold 26px "Courier New",monospace'; c.textAlign = 'center'; c.fillText('UNKNOWN', cv.width / 2, cv.height * 0.55); } }
+    $('dzfac').textContent = known ? `${f.name} · ${s.squad.faction === 'KTO' ? 'member record' : 'personnel file'}` : `Hostile combatant · ${f.short}`;
+    $('dzno').textContent = known ? p.service : '';
+    $('dzrank').textContent = known ? p.rank : 'Enemy';
+    $('dzname').textContent = known ? `${p.first} ${p.last}` : 'Unidentified';
+    $('dznick').textContent = known && p.nick ? `called "${p.nick}"` : '';
+    $('dzrole').textContent = `${s.role} · ${s.squad.name}`;
+    const st = $('dzstamp'); st.className = 'dz-stamp ' + (known ? cnd.k : 'unk'); st.textContent = known ? (cnd.k === 'kia' ? 'K.I.A.' : cnd.k === 'fit' ? 'Fit' : cnd.k === 'light' ? 'Wounded' : cnd.k === 'wound' ? 'Wounded' : 'Critical') : 'Observed';
+    const scroll = $('dzpaper').scrollTop, E = esc;
+    const wl = p.wounds.slice().reverse().map(w => `<div class="dz-w"><b>${clockStr(w.t)}</b><span>${w.site === 'shrapnel' ? 'Shrapnel' : w.site === 'crush' ? 'Crush injuries' : 'Gunshot, ' + E(w.site)} <span style="color:#5a4c33">(${E(w.w)})</span></span></div>`).join('');
+    const tib = Math.max(0, (s.alive ? g.time : p.died.t) - (p.joined || 0)), acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
+    let html = '';
+    if (known) html += `<div class="dz-sec"><h4>Personal particulars</h4><dl class="dz-grid">
+      <dt>Born</dt><dd>${E(p.dob)}, ${E(p.born)}</dd><dt>Age</dt><dd>${p.age}</dd><dt>Height</dt><dd>${p.height} cm · ${p.weight} kg</dd><dt>Blood group</dt><dd>${p.blood}</dd>
+      <dt>Before the war</dt><dd>${E(p.job)}</dd><dt>Service</dt><dd>${E(p.enlisted)}</dd><dt>Family</dt><dd>${E(p.family)}</dd></dl></div>`;
+    html += `<div class="dz-sec"><h4>Condition</h4><div style="display:flex;justify-content:space-between"><span>${E(cnd.t)}</span><span>${Math.max(0, Math.round(s.hp))}%</span></div><div class="dz-hp ${s.hp > 60 ? 'ok' : ''}"><s style="width:${clamp(s.hp, 0, 100)}%"></s></div>${s.alive ? `<div style="display:flex;justify-content:space-between"><span>Nerve${known ? '' : ' (observed)'}</span><span>${E(activityOf(s))}</span></div><div class="dz-hp ${s.fear < 50 ? 'ok' : ''}"><s style="width:${clamp(100 - s.fear, 2, 100)}%"></s></div>` : ''}${wl || '<div class="dz-w" style="color:#3d6a2c">No wounds recorded</div>'}
+      ${!s.alive && p.died ? `<div class="dz-died"><b>${E(p.died.cause)}</b> at ${clockStr(p.died.t)}${p.died.by ? `, by ${E(p.died.by)}` : ''}.${s.body ? '' : ''}</div>` : ''}</div>`;
+    html += `<div class="dz-sec"><h4>Equipment</h4><dl class="dz-grid"><dt>Weapon</dt><dd>${E(s.w.name)}${s.ammo !== Infinity && s.w.ammo ? ` · ${s.ammo} rds` : ''}</dd>${s.at ? `<dt>Anti-tank</dt><dd>${E(s.at.name)} ×${s.atAmmo}</dd>` : ''}${s.helmet ? '<dt>Helmet</dt><dd>' + (s.squad.faction === 'FNA' ? 'M59/85 steel helmet' : 'M59 steel helmet') + '</dd>' : '<dt>Helmet</dt><dd>None</dd>'}</dl></div>`;
+    if (known) html += `<div class="dz-sec"><h4>Combat record</h4><div class="dz-kills"><div><b>${p.kills}</b><span>Kills</span></div><div><b>${p.shots}</b><span>Rounds</span></div><div><b>${acc}%</b><span>Hit rate</span></div><div><b>${Math.floor(tib / 60)}:${String(Math.floor(tib % 60)).padStart(2, '0')}</b><span>In action</span></div></div>
+      ${p.killed.length ? `<div class="dz-kl">${p.killed.slice().reverse().slice(0, 5).map(k => `<div><i>✝</i> ${E(k.n)} <span style="color:#6b5a3c">(${k.f}, ${clockStr(k.t)})</span></div>`).join('')}</div>` : ''}</div>
+      <div class="dz-sec"><h4>Character</h4><div class="dz-traits">${p.traits.map(t => `<span title="${E(t[1])}">${E(t[0])}</span>`).join('')}</div></div>
+      <div class="dz-sec"><h4>Notes</h4><p class="dz-bio">${E(p.bio)}</p></div>`;
+    else html += `<div class="dz-sec"><h4>Intelligence</h4><p class="dz-bio">Identity unknown. Papers can be recovered once this soldier is down.</p></div>`;
+    $('dzbody').innerHTML = html; $('dzpaper').scrollTop = scroll;
+  }
+  hud() {
+    const g = this.game;
+    $('pts').textContent = Math.floor(g.points[0]);
+    const owned = g.map.flags.filter(f => f.owner === 0).length;
+    $('inc').textContent = `+${(3 + owned * 1.6).toFixed(1)}/s`;
+    $('tk0').style.width = `${g.tickets[0] / 6}%`; $('tk1').style.width = `${g.tickets[1] / 6}%`;
+    $('tn0').textContent = Math.ceil(g.tickets[0]); $('tn1').textContent = Math.ceil(g.tickets[1]);
+    const m = Math.floor(g.time / 60), s = Math.floor(g.time % 60); $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
+    $('flags').querySelectorAll('[data-fi]').forEach(b => { const f = g.map.flags[+b.dataset.fi]; b.className = 'fl ' + (f.owner === 0 ? 'own' : f.owner === 1 ? 'en' : '') + (f.contested ? ' con' : ''); b.title = f.name; });
+    const cdUpd = (sel, key, getCost) => document.querySelectorAll(sel).forEach(b => {
+      const k = b.dataset[key], cool = (g.cool[0][k] || 0) - g.time, cost = getCost(k);
+      b.classList.toggle('poor', g.points[0] < cost); b.classList.toggle('cool', cool > 0);
+      const total = key === 'buy' ? UNITS[k].cd : ARTY[g.playerFaction].find(a => a.id === k).cd;
+      b.querySelector('.cdbar').style.width = cool > 0 ? `${cool / total * 100}%` : '0';
+    });
+    cdUpd('[data-buy]', 'buy', k => UNITS[k].cost);
+    cdUpd('[data-arty]', 'arty', k => ARTY[g.playerFaction].find(a => a.id === k).cost);
+    $('log').innerHTML = g.logs.filter(l => g.time - l.t < 25).map(l => `<div class="${l.team === 0 ? 'lb' : l.team === 1 ? 'lr' : ''}" style="opacity:${clamp(1.4 - (g.time - l.t) / 20, 0.2, 1)}">${esc(l.msg)}</div>`).join('');
+    this.refreshSel(); this.renderDossier();
+    if (g.over && $('end').hidden) {
+      $('end').hidden = false; $('hud').hidden = true;
+      $('endt').textContent = g.over.win ? 'Victory' : 'Defeat';
+      $('endp').textContent = g.over.win ? `The ${FACTIONS[g.aiFaction].short} line has collapsed. The valley is yours after ${m} minutes of fighting.` : `Your reserves are spent. The ${FACTIONS[g.aiFaction].short} hold the valley.`;
+    }
+  }
+  loop(t) {
+    requestAnimationFrame(tt => this.loop(tt));
+    if (!this.game || $('hud').hidden && !this.game.over) { this.last = t; return; }
+    const dt = clamp((t - this.last) / 1000, 0, 0.1); this.last = t;
+    // camera
+    const sp = 900 * dt;
+    let px = 0, py = 0;
+    if (this.keys['arrowup']) py -= sp; if (this.keys['arrowdown']) py += sp;
+    if (this.keys['arrowleft']) px -= sp; if (this.keys['arrowright']) px += sp;
+    if (this.mouseIn && !this.drag && document.hasFocus()) {
+      const m = 10, W = this.cv.clientWidth, H = this.cv.clientHeight;
+      if (this.mouse.x < m) px -= sp; else if (this.mouse.x > W - m) px += sp;
+      if (this.mouse.y < m) py -= sp; else if (this.mouse.y > H - m) py += sp;
+    }
+    if (px || py || (this.drag && this.drag.pan)) { if (this.follow) { this.follow = null; $('dzfollow').classList.remove('on'); } }
+    if (px || py) this.r.panScreen(px, py);
+    if (this.follow) { const s = this.follow, b = s.alive ? s : s.body; if (b) { const k = Math.min(1, dt * 4); this.r.cam.x += (b.x - this.r.cam.x) * k; this.r.cam.y += (b.y - this.r.cam.y) * k; } }
+    if (!this.paused && !this.game.over) {
+      this.acc += dt * this.speed;
+      const step = 1 / 30; let n = 0;
+      while (this.acc >= step && n++ < 8) { this.game.update(step); this.acc -= step; }
+      if (n >= 8) this.acc = 0;
+    }
+    if (this.game.fogPolys !== this.lastPolys) { this.lastPolys = this.game.fogPolys; this.r.updateFog(); }
+    this.r.draw(this, dt);
+    this.hudT = (this.hudT || 0) - dt;
+    if (this.hudT <= 0) { this.hudT = 0.2; this.hud(); this.r.drawMinimap($('mini'), this); }
+  }
+}
+
+const TIPS = [
+  'Shelled houses burn and sag before they fall. A building on fire will not shelter a squad for long.',
+  'Zoom in and click any soldier to read his personnel file. The fallen carry their papers too.',
+  'Machine guns win firefights by pinning the enemy first. Move riflemen up while the MG keeps their heads down.',
+  'Never show a tank its flank. Side and rear armour are a fraction of the front.',
+  'Woods and hedgerows hide your men, but only stone walls and buildings stop bullets.',
+  'Artillery takes several seconds to land and scatters widely. Keep your own men clear.',
+  'A burning wreck blocks sight. Use the smoke to cross open ground.',
+  'Holding more flags than the enemy bleeds their reserves every second.',
+  'Squads that stop moving look for the best cover nearby on their own.',
+];
+function activityOf(s) {
+  if (!s.alive) return '';
+  const now = G.time;
+  if (s.cower) return 'Cowering, frozen';
+  if (s.evade && now >= s.evade.t0) return 'Scrambling from a grenade';
+  if (s.moving) return s.pose === 'prone' ? 'Crawling' : s.run ? 'Running' : s.pose === 'crouch' ? 'Moving crouched' : 'Advancing';
+  if (now - s.lastShot < 2) return s.pose === 'prone' ? 'Firing, prone' : 'Firing';
+  if (s.fear > 70) return 'Pinned down';
+  return s.pose === 'prone' ? 'Lying prone' : s.pose === 'crouch' ? 'Kneeling, watching' : 'Standing watch';
+}
+function loadPref(k) { try { return localStorage.getItem('fl91.' + k); } catch (e) { return null; } }
+function savePref(k, v) { try { localStorage.setItem('fl91.' + k, v); } catch (e) { /* storage blocked */ } }
+// app icon: dark olive tile, gold fault line splitting it, red/blue halves
+function drawAppIcon(S) {
+  const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), k = S / 256;
+  const bg = x.createLinearGradient(0, 0, 0, S); bg.addColorStop(0, '#3b3d2a'); bg.addColorStop(1, '#1d1d17'); x.fillStyle = bg; x.fillRect(0, 0, S, S);
+  const crack = [[150, -4], [138, 52], [158, 92], [120, 140], [140, 176], [104, 214], [116, 260]];
+  const half = (side, col) => { x.beginPath(); x.moveTo(side ? S : 0, 0); crack.forEach(([a, b]) => x.lineTo(a * k, b * k)); x.lineTo(side ? S : 0, S); x.closePath(); x.fillStyle = col; x.fill(); };
+  half(0, 'rgba(120,180,245,.16)'); half(1, 'rgba(240,96,80,.16)');
+  x.strokeStyle = '#e3b54c'; x.lineWidth = 9 * k; x.lineJoin = 'miter'; x.beginPath(); crack.forEach(([a, b], i) => i ? x.lineTo(a * k, b * k) : x.moveTo(a * k, b * k)); x.stroke();
+  x.fillStyle = '#efe6c8'; x.font = `900 ${92 * k}px "Big Shoulders Stencil Display", Impact, "Arial Black", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.fillText("'91", 128 * k, 222 * k);
+  x.fillStyle = '#e3b54c'; x.fillRect(36 * k, 40 * k, 52 * k, 10 * k); x.fillRect(36 * k, 40 * k, 10 * k, 64 * k); x.fillRect(36 * k, 68 * k, 36 * k, 10 * k);
+  return c.toDataURL('image/png');
+}
+function abbr(s) {
+  if (s.at) return s.at === WEAPONS.osa ? 'OSA' : s.at === WEAPONS.rpg7 ? 'RPG' : 'ZOL';
+  const t = s.w.type, r = s.role;
+  if (r === 'Squad leader') return 'SL';
+  if (t === 'mg') return 'MG'; if (t === 'sniper') return 'SN'; if (t === 'mortar') return 'MOR';
+  if (r.startsWith('Crew')) return 'CRW'; if (r === 'Spotter') return 'SPT';
+  return s.wk === 'm48' ? 'BLT' : s.wk === 'm59' ? 'SKS' : 'AR';
+}
+let ui;
+window.addEventListener('DOMContentLoaded', () => { ui = new UI(); });

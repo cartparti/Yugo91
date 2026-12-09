@@ -1,0 +1,359 @@
+'use strict';
+// ---------- game state, combat resolution, vision, AI ----------
+let G = null;
+
+class Game {
+  constructor(opts) {
+    this.gfx = opts.gfx || "high";
+    G = this;
+    this.playerFaction = opts.faction; this.aiFaction = opts.faction === 'FNA' ? 'KTO' : 'FNA';
+    this.playerTeam = 0; this.diff = opts.diff;
+    this.seed = opts.seed || 1; this.gore = opts.gore || 'full'; this.blastCtx = null;
+    this.map = new GameMap(opts.seed);
+    this.time = 0; this.squads = []; this.vehicles = []; this.units = [];
+    this.proj = []; this.fx = []; this.tracers = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
+    this.strikes = []; this.ghosts = new Map();
+    this.points = [700, 700]; this.tickets = [600, 600]; this.over = null;
+    this.cool = [{}, {}];
+    this.visionT = 0; this.fogPolys = [];
+    this.logs = [];
+    this.ai = new AICommander(1, this.aiFaction, opts.diff);
+    // starting forces
+    const fac = [this.playerFaction, this.aiFaction];
+    for (const team of [0, 1]) START_FORCE[fac[team]].forEach((type, i) => {
+      const x = team === 0 ? 70 + (i % 2) * 30 : this.map.W - 70 - (i % 2) * 30;
+      const y = this.map.H * 0.3 + i * (this.map.H * 0.4 / START_FORCE[fac[team]].length);
+      this.spawn(team, type, x, y, false);
+    });
+    this.rebuildLists();
+  }
+  teamName(t) { return t === this.playerTeam ? FACTIONS[this.playerFaction].short : FACTIONS[this.aiFaction].short; }
+  factionOf(t) { return t === 0 ? this.playerFaction : this.aiFaction; }
+  log(msg, team) { this.logs.unshift({ msg, t: this.time, team }); if (this.logs.length > 8) this.logs.pop(); }
+  rebuildLists() { this.squads = this.squads.filter(s => s.alive); this.vehicles = this.vehicles.filter(v => v.alive); this.units = [...this.squads, ...this.vehicles]; }
+  spawn(team, type, x, y, moveIn = true) {
+    const def = UNITS[type]; let u;
+    const mi = def.kind === 'veh' ? def.move : 'foot';
+    const pi = this.map.nearestPassable(this.map.idx(x, y), MOVE_IDX[mi]);
+    x = (pi % this.map.gw) * CS + CS / 2; y = ((pi / this.map.gw) | 0) * CS + CS / 2;
+    if (def.kind === 'veh') { u = new Vehicle(team, type, x, y); this.vehicles.push(u); }
+    else { u = new Squad(team, type, x, y); this.squads.push(u); }
+    this.units.push(u);
+    if (moveIn) u.order(team === 0 ? x + 110 : x - 110, y + rand(-30, 30), 'move');
+    return u;
+  }
+  buy(team, type) {
+    const def = UNITS[type]; const now = this.time;
+    if (this.points[team] < def.cost || (this.cool[team][type] || 0) > now) return false;
+    this.points[team] -= def.cost; this.cool[team][type] = now + def.cd;
+    const x = team === 0 ? 20 : this.map.W - 20;
+    const y = this.map.H * rand(0.25, 0.75);
+    const u = this.spawn(team, type, x, y);
+    if (team === this.playerTeam) this.log(`${def.name} arriving from the west.`, team);
+    return u;
+  }
+  callArty(team, artyId, x, y) {
+    const a = ARTY[this.factionOf(team)].find(a => a.id === artyId); if (!a) return false;
+    if (this.points[team] < a.cost || (this.cool[team][artyId] || 0) > this.time) return false;
+    this.points[team] -= a.cost; this.cool[team][artyId] = this.time + a.cd;
+    for (let i = 0; i < a.rounds; i++) {
+      const r = Math.sqrt(RNG()) * a.spread, an = rand(0, TAU);
+      this.strikes.push({ t: this.time + a.delay + i * a.interval * rand(0.7, 1.3), x: x + Math.cos(an) * r, y: y + Math.sin(an) * r, he: a.he, team, rocket: a.rocket });
+    }
+    this.fx.push({ type: 'artyMark', x, y, r: a.spread, t: 0, life: a.delay + a.rounds * a.interval + 1, team });
+    if (team === this.playerTeam) { this.log(`${a.name}: fire mission confirmed, ${a.delay}s.`, team); this.sound('radio', x, y, true); }
+    else if (this.visibleArea(x, y, 0)) this.log('Incoming artillery!', 1);
+    return true;
+  }
+  // ---------- vision ----------
+  soldierVisible(s, team) { if (s.team === team) return true; return s._vis && s._vis[team]; }
+  visibleTo(u, team) { if (u.team === team) return true; return !!u._vis && !!u._vis[team]; }
+  visibleArea(x, y, team) {
+    for (const p of this.fogPolys) { if (p.team !== team) continue; const d = dist(p.x, p.y, x, y); if (d > p.range) continue; const a = Math.atan2(y - p.y, x - p.x); const k = Math.round(((a + TAU) % TAU) / TAU * p.r.length) % p.r.length; if (d < p.r[k]) return true; }
+    return false;
+  }
+  updateVision() {
+    const map = this.map;
+    const observers = [[], []];
+    for (const u of this.units) if (u.alive) observers[u.team].push(u);
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      const other = 1 - u.team;
+      if (u.kind === 'veh') {
+        const conceal = TP[map.typeAt(u.x, u.y)].conceal * (u.reveal > 0 ? 2.5 : 1) * (u.speed > 1 ? 1.3 : 1);
+        let v = false;
+        for (const o of observers[other]) { const d = dist(o.x, o.y, u.x, u.y); if (d > o.sight * Math.min(conceal, 1.6)) continue; const oz = o.kind === 'veh' ? 2.4 : 1.6; if (map.los(o.x, o.y, oz, u.x, u.y, 2.2)) { v = true; break; } }
+        u._vis = u._vis || [false, false]; u._vis[other] = v;
+      } else {
+        let any = false;
+        for (const s of u.soldiers) {
+          if (!s.alive) continue;
+          const conceal = TP[map.typeAt(s.x, s.y)].conceal * u.stealth * (s.reveal > 0 ? 3 : 1) * (s.moving ? 1.25 : 1) * (u.state !== 'ok' ? 0.8 : 1);
+          let v = false;
+          for (const o of observers[other]) { const d = dist(o.x, o.y, s.x, s.y); if (d < 40 || (d < o.sight * Math.min(conceal, 1.8) && map.los(o.x, o.y, o.kind === 'veh' ? 2.4 : 1.6, s.x, s.y, 1.4))) { v = true; break; } }
+          s._vis = s._vis || [false, false]; s._vis[other] = v; any = any || v;
+        }
+        u._vis = u._vis || [false, false]; u._vis[other] = any;
+      }
+      // ghosts for player
+      if (u.team !== this.playerTeam) {
+        if (u._vis[this.playerTeam]) { u.seenT = this.time; this.ghosts.delete(u.id); }
+        else if (this.time - u.seenT < 0.5) this.ghosts.set(u.id, { x: u.x, y: u.y, kind: u.kind, t: this.time, name: u.name, hd: u.hd });
+      }
+    }
+    for (const [k, g] of this.ghosts) if (this.time - g.t > 12) this.ghosts.delete(k);
+    // fog polygons (player + AI for area checks)
+    this.fogPolys = [];
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      const N = u.kind === 'veh' ? 96 : 72, r = new Float32Array(N), z = u.kind === 'veh' ? 2.4 : 1.7;
+      for (let k = 0; k < N; k++) r[k] = map.castRay(u.x, u.y, z, k / N * TAU, u.sight);
+      this.fogPolys.push({ x: u.x, y: u.y, r, range: u.sight, team: u.team });
+    }
+  }
+  // ---------- combat helpers ----------
+  tracer(x0, y0, x1, y1, type) { this.tracers.push({ x0, y0, x1, y1, t: 0, life: type === 'autocannon' || type === 'mg' ? 0.18 : 0.12, type }); }
+  muzzle(x, y, a, s) { this.fx.push({ type: 'flash', x, y, a, s, t: 0, life: 0.1 }); if (s > 2) for (let i = 0; i < 4; i++) this.smoke.push({ x: x + rand(-1, 1), y: y + rand(-1, 1), vx: Math.cos(a) * 3 + rand(-1, 1), vy: Math.sin(a) * 3 + rand(-1, 1), r: 2, g: 3, t: 0, life: 3, c: 200 }); }
+  shell(x0, y0, x1, y1, speed, onHit) { const d = dist(x0, y0, x1, y1); this.proj.push({ kind: 'shell', x0, y0, x1, y1, t: 0, T: Math.max(0.05, d / speed), onHit }); }
+  fireRocket(src, t, w, mult) {
+    const sx = src.x, sy = src.y, d = dist(sx, sy, t.x, t.y);
+    let acc = w.acc * (1 - Math.pow(d / w.range, 1.3) * 0.5) * mult;
+    if (t.kind === 'veh' && t.speed > 1) acc *= w.atgm ? 0.9 : 0.6;
+    if (src.kind === 'sold' && src.moving) acc *= 0.5;
+    const hit = RNG() < acc;
+    const ex = hit ? t.x : t.x + rand(-7, 7), ey = hit ? t.y : t.y + rand(-7, 7);
+    this.sound('rocket', sx, sy);
+    for (let i = 0; i < 6; i++) this.smoke.push({ x: sx + rand(-1, 1), y: sy + rand(-1, 1), vx: rand(-1, 1), vy: rand(-1, 1), r: 1.5, g: 2, t: 0, life: 2.5, c: 210 });
+    const owner = src;
+    this.proj.push({ kind: 'rocket', x0: sx, y0: sy, x1: ex, y1: ey, t: 0, T: d / w.speed, trail: 0, onHit: () => {
+      if (hit && t.alive && t.kind === 'veh') this.hitVehicle(t, sx, sy, w.pen, w.dmg, owner, w.name);
+      else this.explode(ex, ey, w.he, owner, true);
+    } });
+  }
+  fireMortar(s, x, y, w) {
+    const ex = x + gauss() * w.scatter * 0.5, ey = y + gauss() * w.scatter * 0.5;
+    this.sound('mortar', s.x, s.y);
+    this.proj.push({ kind: 'mortar', x0: s.x, y0: s.y, x1: ex, y1: ey, t: 0, T: 3 + dist(s.x, s.y, x, y) / 200, onHit: () => this.explode(ex, ey, w.he, s) });
+  }
+  throwGrenade(s, x, y) {
+    const ex = x + rand(-3, 3), ey = y + rand(-3, 3);
+    this.proj.push({ kind: 'grenade', x0: s.x, y0: s.y, x1: ex, y1: ey, t: 0, T: 1.4, onHit: () => this.explode(ex, ey, { r: 6, dmg: 85 }, s, true) });
+    this.danger(ex, ey, 9, s.team);
+  }
+  // men who see a grenade coming scatter away from it, each after his own reaction time
+  danger(x, y, r, fromTeam) {
+    for (const sq of this.squads) { if (sq.team === fromTeam || dist(sq.x, sq.y, x, y) > r + 25) continue;
+      for (const s of sq.soldiers) { if (!s.alive || Math.random() > 0.75) continue; const d = dist(s.x, s.y, x, y); if (d > r) continue;
+        const a = d > 0.3 ? Math.atan2(s.y - y, s.x - x) : Math.random() * TAU, ex = x + Math.cos(a) * (r + rand(2, 4)), ey = y + Math.sin(a) * (r + rand(2, 4));
+        if (this.map.passable(ex, ey, 'foot')) s.evade = { x: ex, y: ey, t0: this.time + s.react * 0.6, t1: this.time + 2.6 }; } }
+  }
+  hitVehicle(v, fx, fy, pen, dmg, src, wname) {
+    if (!v.alive) return;
+    const a = Math.atan2(fy - v.y, fx - v.x), rel = Math.abs(angDiff(v.hd, a));
+    const side = rel < Math.PI / 4 ? 'f' : rel > Math.PI * 0.75 ? 'r' : 's';
+    const arm = v.def.armor[side], p = pen * rand(0.85, 1.15);
+    const hx = v.x + Math.cos(a) * v.def.wid * 0.5, hy = v.y + Math.sin(a) * v.def.wid * 0.5;
+    if (p >= arm) {
+      const big = dmg >= 50;
+      v.hp -= dmg * rand(0.6, 1.4);
+      if (big) {
+        this.fx.push({ type: 'spark', x: hx, y: hy, t: 0, life: 0.4, big: true });
+        if (RNG() < 0.18 && v.def.move) { if (!v.immobile && v.team === this.playerTeam) this.log(`${v.name} immobilised!`, v.team); v.immobile = true; v.path = null; }
+        if (RNG() < 0.12 && !v.gunDmg) { v.gunDmg = true; if (v.team === this.playerTeam) this.log(`${v.name}: main gun damaged.`, v.team); }
+        if (RNG() < 0.2 && v.hp < v.def.hp * 0.5) v.hp = 0; // ammo cook-off
+      }
+      v.shake(1.5);
+      if (v.hp <= 0) this.destroyVehicle(v, src, wname);
+      else if (big && v.team === this.playerTeam) this.log(`${v.name} penetrated${side === 'r' ? ' from the rear' : side === 's' ? ' in the side' : ''}!`, v.team);
+    } else {
+      if (dmg >= 50) { this.fx.push({ type: 'spark', x: hx, y: hy, t: 0, life: 0.25 }); this.sound('ricochet', hx, hy); }
+      v.shake(dmg >= 50 ? 1 : 0.2);
+    }
+  }
+  destroyVehicle(v, src, wname) {
+    if (!v.alive) return;
+    v.alive = false;
+    this.wrecks.push({ x: v.x, y: v.y, hd: v.hd, tr: v.tr, def: v.def, type: v.type, t: 0, faction: v.faction, team: v.team, pop: v.def.model === 'tank' && RNG() < 0.45, born: this.time });
+    this.explode(v.x, v.y, { r: 7, dmg: 70 }, v, true);
+    this.tickets[v.team] = Math.max(0, this.tickets[v.team] - Math.round(v.def.cost / 18));
+    const by = src && src.squad ? src.squad.name : src && src.name ? src.name : 'artillery';
+    this.log(`${this.teamName(v.team)} ${v.name} destroyed by ${wname || by}.`, v.team);
+    if (v.def.model !== 'truck' && RNG() < 0.55) { const c = this.spawn(v.team, 'crew', v.x + 4, v.y + 4, false); c.name = `${v.name} crew`; c.morale = 30; }
+  }
+  onSoldierDeath(s, src) {
+    const bc = this.blastCtx;
+    this.bodies.push({ x: s.x, y: s.y, a: s.face + rand(-0.6, 0.6), c: s.col, h: s.helmet, t: this.time, dir: RNG() < 0.5 ? 1 : -1, wk: s.w.type, sl: s.role === 'Squad leader', at: !!s.at, sc: s.sc || 1, s, bx: bc ? bc.x : undefined, by: bc ? bc.y : undefined, br: bc ? bc.r : 0, crush: bc && bc.crush, site: s.p.died && s.p.died.site, ha: s.lastHitA, face: s.face }); s.body = this.bodies[this.bodies.length - 1];
+    if (this.bodies.length > 400) this.bodies.shift();
+    this.tickets[s.team] = Math.max(0, this.tickets[s.team] - 1);
+    const sq = s.squad; sq.morale -= 9; sq.suppress(12);
+    if (s.team === this.playerTeam && s.p.died) this.log(`✝ ${RANK_ABBR[s.p.rank] || s.p.rank} ${s.p.first} ${s.p.last} (${s.p.age}) — ${s.p.died.cause[0].toLowerCase() + s.p.died.cause.slice(1)}.`, s.team);
+    if (!sq.live.length && sq.def.cost > 0) this.log(`${this.teamName(sq.team)} ${sq.name} wiped out.`, sq.team);
+    // the men around him flinch and lose their nerve
+    for (const o of this.squads) { if (o.team !== s.team || dist(o.x, o.y, s.x, s.y) > 30) continue; for (const m of o.soldiers) { if (!m.alive) continue; const d = dist(m.x, m.y, s.x, s.y); if (d < 12) { m.fear = Math.min(100, m.fear + (30 * (1 - d / 12) + 8) / m.courage); m.startleT = this.time; m.poseT = Math.min(m.poseT, m.react); } } }
+    // nearby squads lose morale
+    for (const o of this.squads) if (o !== sq && o.team === s.team && dist(o.x, o.y, s.x, s.y) < 40) o.morale -= 3;
+  }
+  explode(x, y, he, src, small = false) {
+    const map = this.map, r = he.r;
+    this.fx.push({ type: 'boom', x, y, r: r, small, t: 0, life: 0.6 + r * 0.03 });
+    for (let i = 0; i < Math.min(14, 3 + r); i++) this.smoke.push({ x: x + rand(-r, r) * 0.4, y: y + rand(-r, r) * 0.4, vx: rand(-2, 2), vy: rand(-2, 2), r: r * 0.3, g: r * 0.25, t: 0, life: rand(4, 9), c: rand(70, 120) });
+    if (!small || r > 4) this.decals.push({ x, y, r: r * 0.45, a: rand(0, TAU) }); if (this.decals.length > 300) this.decals.shift();
+    this.sound(r > 12 ? 'bigboom' : r > 5 ? 'boom' : 'smallboom', x, y);
+    const bIn = map.bid[map.idx(x, y)];
+    for (const sq of this.squads) {
+      const dd = dist(sq.x, sq.y, x, y);
+      if (dd > r * 3 + 20) continue;
+      if (dd < r * 3) { sq.suppress(55 * (1 - dd / (r * 3)) + 8); for (const m of sq.soldiers) if (m.alive) { const dm = dist(m.x, m.y, x, y); if (dm < r * 3) { m.fear = Math.min(100, m.fear + 40 * (1 - dm / (r * 3)) / m.courage); m.startleT = this.time; m.poseT = Math.min(m.poseT, 0.1 + m.react * 0.5); } } }
+      for (const s of sq.soldiers) {
+        if (!s.alive) continue; const d = dist(s.x, s.y, x, y); if (d > r) continue;
+        const ti = map.idx(s.x, s.y); let cov = TP[map.t[ti]].cover;
+        if (map.t[ti] === T.BUILDING) cov = map.bid[ti] === bIn ? 1.1 : 0.45;
+        if (map.t[ti] === T.FOREST) cov = 0.85; // tree bursts
+        if (sq.state !== 'ok') cov *= 0.7;
+        this.blastCtx = { x, y, r, w: src && src.kind === 'sold' ? (src.w.type === 'mortar' ? src.w.name + ' bomb' : src.at && small ? src.at.name : 'hand grenade') : src && src.kind === 'veh' ? (r > 6 ? 'a high-explosive shell' : 'cannon fire') : 'artillery fire' };
+        s.hit(he.dmg * (1 - d / r) * cov * rand(0.7, 1.4), src); this.blastCtx = null;
+      }
+    }
+    for (const v of this.vehicles) {
+      if (!v.alive) continue;
+      const d = dist(v.x, v.y, x, y); if (d > r + v.def.len * 0.5) continue;
+      const pen = (he.pen || he.dmg * 0.12) * (1 - d / (r + v.def.len)), arm = v.def.armor.t;
+      if (pen > arm) { v.hp -= he.dmg * 0.4 * (1 - d / (r + v.def.len)); v.shake(1); if (v.hp <= 0) this.destroyVehicle(v, src, 'shellfire'); }
+      else v.shake(0.6);
+      if (v.def.open && d < r) { v.hp -= he.dmg * 0.3; if (v.hp <= 0 && v.alive) this.destroyVehicle(v, src, 'shellfire'); }
+    }
+    // buildings
+    const rr = Math.ceil(r / CS);
+    const hitB = new Set();
+    for (let dy = -rr; dy <= rr; dy++) for (let dx = -rr; dx <= rr; dx++) {
+      const px = x + dx * CS, py = y + dy * CS; if (!map.inside(px, py)) continue;
+      const b = map.bid[map.idx(px, py)]; if (b >= 0) hitB.add(b);
+    }
+    for (const b of hitB) {
+      const bd = map.buildings[b], wasOk = bd.hp >= bd.maxhp * 0.6;
+      const bdm = he.dmg * (small ? 0.4 : 1) * rand(0.6, 1.2);
+      map.damageBuilding(b, bdm, this);
+      this.fx.push({ type: 'bhit', b, x, y, dmg: bdm, t: 0, life: 0.05 });
+      if (!bd.dead && wasOk && bd.hp < bd.maxhp * 0.6) this.repaint(bd.cx - 1, bd.cy - 1, bd.cx + bd.w + 1, bd.cy + bd.h + 1);
+    }
+    // trees: fell some forest cells to rubble? keep simple: big shells clear forest
+    if (r >= 14) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const i = map.idx(x + dx * CS, y + dy * CS); if (map.t[i] === T.FOREST && RNG() < 0.4) { map.t[i] = T.RUBBLE; this._treesDirty = true; } }
+    if (this._treesDirty) { this._treesDirty = false; map.rebuildCosts(); const cx = Math.floor(x / CS), cy = Math.floor(y / CS); this.repaint(cx - 2, cy - 2, cx + 3, cy + 3); }
+  }
+  onBuildingCollapse(b) {
+    this.log(b.kind === 'church' ? 'The church has collapsed.' : 'A building collapses.', -1);
+    for (let i = 0; i < 10; i++) this.smoke.push({ x: (b.cx + rand(0, b.w)) * CS, y: (b.cy + rand(0, b.h)) * CS, vx: rand(-1, 1), vy: rand(-1, 1), r: 4, g: 3, t: 0, life: rand(6, 12), c: 150 });
+    for (const sq of this.squads) for (const s of sq.soldiers) if (s.alive && s.x >= b.cx * CS && s.x < (b.cx + b.w) * CS && s.y >= b.cy * CS && s.y < (b.cy + b.h) * CS) { this.blastCtx = { x: s.x, y: s.y, r: 2, w: 'falling masonry', crush: true }; s.hit(rand(30, 90), null); this.blastCtx = null; }
+    this.repaint(b.cx - 1, b.cy - 1, b.cx + b.w + 1, b.cy + b.h + 1);
+  }
+  repaint(cx0, cy0, cx1, cy1) { if (this.onRepaint) this.onRepaint({ cx0: Math.max(0, cx0), cy0: Math.max(0, cy0), cx1: Math.min(this.map.gw, cx1), cy1: Math.min(this.map.gh, cy1) }); }
+  sound(kind, x, y, force) { if (this.onSound) this.onSound(kind, x, y, force); }
+  // ---------- main update ----------
+  update(dt) {
+    if (this.over) return;
+    this.time += dt;
+    // economy
+    const owned = [0, 0]; for (const f of this.map.flags) if (f.owner >= 0) owned[f.owner]++;
+    const mult = [1, [0.75, 1, 1.35][this.diff]];
+    for (const t of [0, 1]) this.points[t] += dt * (3 + owned[t] * 1.6) * mult[t];
+    const diff = owned[0] - owned[1];
+    if (diff !== 0) { const loser = diff > 0 ? 1 : 0; this.tickets[loser] = Math.max(0, this.tickets[loser] - dt * Math.abs(diff) * 0.22); }
+    // vision
+    this.visionT -= dt;
+    if (this.visionT <= 0) { this.visionT = 0.25; this.updateVision(); }
+    this.ai.update(dt);
+    for (const s of this.squads) if (s.alive) s.update(dt);
+    for (const v of this.vehicles) if (v.alive) v.update(dt);
+    // projectiles
+    for (const p of this.proj) { p.t += dt; if (p.kind === 'rocket') { p.trail -= dt; if (p.trail <= 0) { p.trail = 0.03; const k = p.t / p.T; this.smoke.push({ x: lerp(p.x0, p.x1, k), y: lerp(p.y0, p.y1, k), vx: 0, vy: 0, r: 0.8, g: 1.2, t: 0, life: 1.6, c: 215 }); } } if (p.t >= p.T) { p.done = true; p.onHit(); } }
+    this.proj = this.proj.filter(p => !p.done);
+    // artillery strikes
+    for (const s of this.strikes) {
+      if (!s.whistled && this.time > s.t - 1.4) { s.whistled = true; this.sound(s.rocket ? 'rocketin' : 'whistle', s.x, s.y); }
+      if (this.time >= s.t) { s.done = true; this.explode(s.x, s.y, s.he, { name: 'artillery', team: s.team }); }
+    }
+    this.strikes = this.strikes.filter(s => !s.done);
+    // effects
+    for (const f of this.fx) f.t += dt; this.fx = this.fx.filter(f => f.t < f.life);
+    for (const t of this.tracers) t.t += dt; this.tracers = this.tracers.filter(t => t.t < t.life);
+    for (const s of this.smoke) { s.t += dt; s.x += s.vx * dt + 0.6 * dt; s.y += s.vy * dt - 0.3 * dt; s.vx *= 0.98; s.vy *= 0.98; }
+    this.smoke = this.smoke.filter(s => s.t < s.life); if (this.smoke.length > 900) this.smoke.splice(0, this.smoke.length - 900);
+    for (const w of this.wrecks) { w.t += dt; if (w.t < 60 && RNG() < dt * 4) this.smoke.push({ x: w.x + rand(-1, 1), y: w.y + rand(-1, 1), vx: 0.5, vy: -0.3, r: 1.5, g: 2.5, t: 0, life: 7, c: 40 }); }
+    // flags
+    for (const f of this.map.flags) {
+      const c = [0, 0];
+      for (const u of this.units) { if (!u.alive || (u.kind === 'squad' && (u.state === 'broken' || u.def.cost === 0))) continue; if (dist(u.x, u.y, f.x, f.y) < 38) c[u.team] += u.kind === 'veh' ? 0.5 : 1; }
+      f.contested = c[0] > 0 && c[1] > 0;
+      if (c[0] > 0 && c[1] === 0) f.prog = Math.min(100, f.prog + dt * 7 * Math.min(c[0], 3));
+      else if (c[1] > 0 && c[0] === 0) f.prog = Math.max(-100, f.prog - dt * 7 * Math.min(c[1], 3));
+      const prev = f.owner;
+      if (f.prog >= 100) f.owner = 0; else if (f.prog <= -100) f.owner = 1; else if ((f.owner === 0 && f.prog <= 0) || (f.owner === 1 && f.prog >= 0)) f.owner = -1;
+      if (prev !== f.owner) this.log(f.owner === -1 ? `${f.letter} — ${f.name} neutralised.` : `${this.teamName(f.owner)} captured ${f.letter} — ${f.name}.`, f.owner);
+    }
+    // cleanup
+    if (this.units.some(u => !u.alive)) this.rebuildLists();
+    if (this.tickets[0] <= 0) this.over = { win: false };
+    else if (this.tickets[1] <= 0) this.over = { win: true };
+  }
+}
+
+// ---------- AI commander ----------
+class AICommander {
+  constructor(team, faction, diff) { this.team = team; this.faction = faction; this.diff = diff; this.t = 2; this.artyT = 40; this.next = null; }
+  update(dt) {
+    this.t -= dt; this.artyT -= dt;
+    if (this.t > 0) return; this.t = 2;
+    const g = G, team = this.team;
+    const mine = g.units.filter(u => u.team === team && u.alive);
+    const enemyVeh = g.vehicles.filter(v => v.team !== team && v.alive && g.visibleTo(v, team));
+    // purchasing
+    if (!this.next) {
+      const roster = ROSTER[this.faction];
+      const inf = roster.filter(k => UNITS[k].kind === 'squad'), veh = roster.filter(k => UNITS[k].kind === 'veh');
+      const at = roster.filter(k => UNITS[k].icon === 'at' || UNITS[k].icon === 'td');
+      let pool = RNG() < 0.62 ? inf : veh;
+      if (enemyVeh.length && RNG() < 0.5) pool = at;
+      this.next = pick(pool);
+      if (UNITS[this.next].cost > 600 && RNG() < 0.5) this.next = pick(inf);
+    }
+    if (mine.length < 16 && g.points[team] >= UNITS[this.next].cost + 40) { if (g.buy(team, this.next)) this.next = null; }
+    if ((g.cool[team][this.next] || 0) > g.time) this.next = null;
+    // artillery
+    if (this.artyT <= 0) {
+      const arts = ARTY[this.faction].filter(a => g.points[team] > a.cost + 120 && (g.cool[team][a.id] || 0) < g.time);
+      if (arts.length) {
+        let best = null, bs = 2;
+        for (const e of g.units) {
+          if (e.team === team || !e.alive || !g.visibleTo(e, team)) continue;
+          let sc = 0; for (const o of g.units) if (o.team !== team && o.alive && dist(o.x, o.y, e.x, e.y) < 50) sc += o.kind === 'veh' ? 1.5 : 1;
+          if (mine.some(m => dist(m.x, m.y, e.x, e.y) < 70)) sc = 0;
+          if (sc > bs) { bs = sc; best = e; }
+        }
+        if (best) { const a = pick(arts); g.callArty(team, a.id, best.x + rand(-10, 10), best.y + rand(-10, 10)); this.artyT = rand(40, 70) / [0.7, 1, 1.3][this.diff]; }
+      }
+    }
+    // orders
+    const flags = g.map.flags;
+    const want = flags.map(f => ({ f, prio: f.owner === team ? 0.3 : f.owner === -1 ? 1 : 1.3 }));
+    for (const u of mine) {
+      if (u.kind === 'squad' && (u.state === 'broken' || u.def.cost === 0)) continue;
+      if (u.path) continue;
+      if (u.kind === 'veh' && u.immobile) continue;
+      const here = flags.find(f => dist(f.x, f.y, u.x, u.y) < 40);
+      if (here && here.owner !== team) continue; // capturing
+      if (here && RNG() < 0.6) continue; // garrison
+      if (u.kind === 'squad' && u.targets.length && RNG() < 0.7) continue;
+      let best = null, bs = 1e9;
+      for (const w of want) {
+        const d = dist(u.x, u.y, w.f.x, w.f.y);
+        const crowd = mine.filter(m => m.path && m.dest && dist(m.dest.x, m.dest.y, w.f.x, w.f.y) < 50).length;
+        const sc = d / w.prio + crowd * 120 + (u.def.icon === 'mor' ? 0 : 0);
+        if (sc < bs) { bs = sc; best = w.f; }
+      }
+      if (!best) continue;
+      let tx = best.x + rand(-30, 30), ty = best.y + rand(-30, 30);
+      if (u.def.icon === 'mor' || u.def.icon === 'sn') { tx = lerp(u.x, best.x, 0.5); ty = lerp(u.y, best.y, 0.5); }
+      u.order(tx, ty, 'amove'); u.dest = { x: tx, y: ty };
+    }
+  }
+}
