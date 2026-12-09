@@ -598,7 +598,7 @@ class Renderer {
         if (z.strip) { // only the stretch near the camera: far-off corners project badly and break the fill
           const y0 = Math.max(0, this.cam.y - 320), y1 = Math.min(this.m.H, this.cam.y + 320), steps = 20; ctx.moveTo(...this.w2s(z.x1, y0, 0.3)); for (let k = 1; k <= steps; k++) ctx.lineTo(...this.w2s(z.x1, y0 + (y1 - y0) * k / steps, 0.3)); for (let k = steps; k >= 0; k--) ctx.lineTo(...this.w2s(Math.max(z.x0, this.cam.x - 420, 1), y0 + (y1 - y0) * k / steps, 0.3)); ctx.closePath(); }
         else this.ring(ctx, z.x, z.y, z.r, 0.3);
-        ctx.fillStyle = `rgba(110,170,240,${0.17 + Math.sin(t2 * 3) * 0.05})`; ctx.fill(); ctx.strokeStyle = 'rgba(130,185,250,.85)'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = `rgba(90,160,245,${0.3 + Math.sin(t2 * 3) * 0.06})`; ctx.fill(); ctx.strokeStyle = 'rgba(130,185,250,.85)'; ctx.lineWidth = 1.6; ctx.stroke();
       }
       ctx.restore();
       if (cw) { const ok = g.inZone(pt, cw[0], cw[1]), col = ok ? '120,200,245' : '240,90,75', c = this.w2s(cw[0], cw[1], 0.3);
