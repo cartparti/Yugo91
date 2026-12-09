@@ -196,7 +196,7 @@ class Game {
     this.tickets[v.team] = Math.max(0, this.tickets[v.team] - Math.round(v.def.cost / 18));
     const by = src && src.squad ? src.squad.name : src && src.name ? src.name : 'artillery';
     this.log(`${this.teamName(v.team)} ${v.name} destroyed by ${wname || by}.`, v.team);
-    if (v.def.model !== 'truck' && RNG() < 0.55) { const c = this.spawn(v.team, 'crew', v.x + 4, v.y + 4, false); c.name = `${v.name} crew`; c.morale = 30; }
+    if (v.def.model !== 'truck' && RNG() < 0.55) { const c = this.spawn(v.team, 'crew', v.x + 4, v.y + 4, false); c.name = `${v.name} crew`; c.morale = 30; c.bn = v.bn; }
   }
   onSoldierDeath(s, src) {
     const bc = this.blastCtx;

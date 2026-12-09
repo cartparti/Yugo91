@@ -597,12 +597,26 @@ class Renderer {
     if (ui.box) { const b = ui.box; ctx.strokeStyle = 'rgba(240,205,90,.9)'; ctx.fillStyle = 'rgba(240,205,90,.08)'; ctx.lineWidth = 1; ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }
   }
   plate(ctx, u, x, y, sel) {
+    // battalion patch on the left, the NATO type symbol on the right
+    const img = bnImg(u), pw = img ? 24 : 0; x += pw / 2;
     const mine = u.team === this.g.playerTeam, w = 30, h = 18, l = Math.round(x - w / 2) + 0.5, t = Math.round(y - h / 2) + 0.5, r = l + w, b = t + h, c = 4;
     const tc = sel ? '255,214,110' : mine ? '125,182,250' : '245,105,88';
     ctx.beginPath(); ctx.moveTo(l + c, t); ctx.lineTo(r, t); ctx.lineTo(r, b - c); ctx.lineTo(r - c, b); ctx.lineTo(l, b); ctx.lineTo(l, t + c); ctx.closePath();
     const gr = ctx.createLinearGradient(0, t, 0, b); gr.addColorStop(0, sel ? 'rgba(78,64,28,.92)' : 'rgba(30,31,27,.88)'); gr.addColorStop(1, sel ? 'rgba(46,38,16,.92)' : 'rgba(12,12,10,.88)');
     ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = `rgba(${tc},.95)`; ctx.lineWidth = 1.2; ctx.stroke();
     if (sel) { ctx.shadowColor = `rgba(${tc},.8)`; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0; }
+    if (img) {
+      const ps = sel ? 26 : 23, px = l - pw - (ps - 23) / 2 - 1, py = y - ps / 2;
+      ctx.drawImage(img, px, py, ps, ps);
+      // name and number when zoomed in or selected
+      if (sel || this.dist < 240) {
+        const b = u.bn, label = (b.tac && u.kind === 'veh' ? b.tac + ' · ' : '') + (b.fac === 'FNA' ? b.short : b.nick).toUpperCase();
+        ctx.font = '700 9px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(label).width + 10, cx0 = (px + r) / 2, ty = t - 13;
+        ctx.fillStyle = 'rgba(12,12,10,.78)'; ctx.fillRect(cx0 - tw / 2, ty, tw, 11);
+        ctx.fillStyle = `rgba(${tc},.9)`; ctx.fillRect(cx0 - tw / 2, ty + 10, tw, 1);
+        ctx.fillStyle = sel ? '#ffe2a0' : '#e6e0cc'; ctx.fillText(label, cx0, ty + 8.5);
+      }
+    }
     ctx.strokeStyle = `rgb(${tc})`; ctx.lineWidth = 1.3; ctx.beginPath(); const ic = u.def.icon, cx = x, cy = y, il = l + 5, ir = r - 5, it = t + 4, ib = b - 4;
     if (ic === 'inf' || ic === 'mg' || ic === 'at' || ic === 'sn' || ic === 'ifv') { ctx.moveTo(il, it); ctx.lineTo(ir, ib); ctx.moveTo(ir, it); ctx.lineTo(il, ib); }
     if (ic === 'mg') { ctx.moveTo(cx, it); ctx.lineTo(cx, ib); }
@@ -613,11 +627,11 @@ class Renderer {
     if (ic === 'rec') { ctx.moveTo(il, ib); ctx.lineTo(ir, it); }
     if (ic === 'aa') { ctx.moveTo(il, ib); ctx.quadraticCurveTo(cx, it - 5, ir, ib); }
     ctx.stroke();
-    const frac = u.kind === 'veh' ? Math.max(0, u.hp / u.def.hp) : u.live.length / u.soldiers.length, seg = u.kind === 'veh' ? 5 : u.soldiers.length, sw = w / seg;
-    ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(l - 1, b + 2, w + 2, 5);
+    const frac = u.kind === 'veh' ? Math.max(0, u.hp / u.def.hp) : u.live.length / u.soldiers.length, seg = u.kind === 'veh' ? 5 : u.soldiers.length, sw = (w + pw) / seg;
+    ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(l - 1 - pw, b + 2, w + 2 + pw, 5);
     const hc = frac > 0.6 ? '#a8dc7c' : frac > 0.3 ? '#efc350' : '#ef6a4e';
-    for (let i = 0; i < seg; i++) { const f = clamp(frac * seg - i, 0, 1); if (f <= 0) continue; ctx.fillStyle = hc; ctx.fillRect(l + i * sw + 0.5, b + 3, (sw - 1) * f, 3); }
-    if (u.kind === 'squad' && u.sup > 5) { ctx.fillStyle = 'rgba(240,176,80,.9)'; ctx.fillRect(l, b + 8, w * Math.min(1, u.sup / 100), 1.5); }
+    for (let i = 0; i < seg; i++) { const f = clamp(frac * seg - i, 0, 1); if (f <= 0) continue; ctx.fillStyle = hc; ctx.fillRect(l - pw + i * sw + 0.5, b + 3, (sw - 1) * f, 3); }
+    if (u.kind === 'squad' && u.sup > 5) { ctx.fillStyle = 'rgba(240,176,80,.9)'; ctx.fillRect(l - pw, b + 8, (w + pw) * Math.min(1, u.sup / 100), 1.5); }
     let tag = null;
     if (u.kind === 'squad' && u.state !== 'ok') tag = u.state === 'broken' ? 'ROUTING' : u.state === 'pinned' ? 'PINNED' : 'SUPPRESSED';
     if (u.kind === 'veh' && (u.immobile || u.gunDmg)) tag = u.immobile ? 'IMMOBILE' : 'GUN DMG';

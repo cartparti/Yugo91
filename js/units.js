@@ -76,6 +76,7 @@ class Squad {
     this.seen = false; this.seenT = -99; this.lastX = x; this.lastY = y;
     this.sight = this.def.sight || 340; this.stealth = this.def.stealth || 1;
     this.slots = null; this.engaged = 0;
+    this.bn = makeBattalion(this);
     this.th = null; this.fireT = -99; this.cvT = rand(1, 3); this.bphase = 0; this.bT = rand(2, 4); this.bN = 0;
   }
   get live() { return this.soldiers.filter(s => s.alive); }
@@ -448,6 +449,7 @@ class Vehicle {
     this.tgtT = rand(0, 0.5); this.reveal = 0; this.shaken = 0; this.flash = 0; this.recoil = 0;
     this.seen = false; this.seenT = -99; this.sight = this.def.sight; this.stealth = 1; this.targets = [];
     this.sup = 0; this.state = 'ok'; this.stuck = 0;
+    this.bn = makeBattalion(this);
   }
   order(x, y, mode) {
     if (this.immobile) return;

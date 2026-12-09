@@ -493,6 +493,23 @@ body.touch .pmhud{max-width:45vw}
 .man .cv-light{background:linear-gradient(#e2b149,#e2b149) top/100% 45% no-repeat,rgba(226,177,73,.35)}
 .man .cv-none{background:rgba(240,110,80,.55);clip-path:circle(35%)}
 .man .cv.dk{animation:cvdk .5s ease-in-out infinite alternate}@keyframes cvdk{to{opacity:.35}}
+
+/* battalion patches */
+.bnhead{display:flex;align-items:center;gap:8px;margin:-2px 0 6px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.07)}
+.bnhead img{width:30px;height:30px;flex:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.bnhead span{display:grid;line-height:1.15;min-width:0}
+.bnhead b{font:600 12px/1.2 "Barlow",sans-serif;color:#e8dfc6;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bnhead em{font-style:normal;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+.card .bnmini{width:16px;height:16px;vertical-align:-3px;margin-right:5px}
+.card .bnsub{display:block;font-style:normal;font-size:10px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dz-bn{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:.9em;opacity:.9}
+.dz-bn img{width:20px;height:20px;flex:none}
+@media (max-height:520px),(max-width:600px){
+ body.touch .bnhead{position:absolute;right:6px;top:4px;margin:0;padding:0;border:0;z-index:1}
+ body.touch .bnhead img{width:22px;height:22px}
+ body.touch .bnhead span{display:none}
+ body.touch .card .bnsub{display:none}
+}
 </style>
 </head>
 <body>
@@ -695,6 +712,7 @@ body.touch .pmhud{max-width:45vw}
 <script src="js/map.js"></script>
 <script src="js/cover.js"></script>
 <script src="js/people.js"></script>
+<script src="js/insignia.js"></script>
 <script src="js/units.js"></script>
 <script src="js/game.js"></script>
 <script src="js/gfx.js"></script>

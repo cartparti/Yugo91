@@ -415,17 +415,17 @@ class UI {
       const u = units[0];
       if (u.kind === 'squad') {
         const lv = u.live, inC = lv.filter(s => s.covReal && s.cov < 0.78).length;
-        el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b><span class="st st-${u.state}">${u.state}</span>${u.holdFire ? '<span class="st">hold fire</span>' : ''}${u.th && lv.length ? `<span class="st ${inC >= lv.length * 0.6 ? 'st-ok' : 'st-pinned'}">${inC}/${lv.length} in cover</span>` : ''}</div>
+        el.innerHTML = `${bnHead(u)}<div class="sh"><b>${esc(u.name)}</b><span class="st st-${u.state}">${u.state}</span>${u.holdFire ? '<span class="st">hold fire</span>' : ''}${u.th && lv.length ? `<span class="st ${inC >= lv.length * 0.6 ? 'st-ok' : 'st-pinned'}">${inC}/${lv.length} in cover</span>` : ''}</div>
         <div class="meters"><label>Suppression<i><s style="width:${u.sup | 0}%;background:#f0b050"></s></i></label><label>Morale<i><s style="width:${clamp(u.morale, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
         <div class="men">${u.soldiers.map(s => `<div class="man ${s.alive ? '' : 'dead'}${this.dz === s ? ' dz' : ''}" data-sid="${s.id}" title="${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)} (${s.p.age}) · ${esc(s.role)}: ${esc(s.w.name)}${s.at ? ` + ${esc(s.at.name)} ×${s.atAmmo}` : ''}${s.alive ? (s.covReal ? ` · ${coverWord(s.cov)} cover${s.covSrc ? ' (' + esc(s.covSrc) + ')' : ''}` : '') : ' · KIA'} · click for file"><span class="hb"><s class="${s.hp < 60 ? 'bl' : ''}" style="height:${clamp(s.hp, 0, 100) | 0}%"></s></span>${s.alive && s.covReal ? `<i class="cv cv-${coverWord(s.cov)}${s.duck ? ' dk' : ''}"></i>` : ''}<span class="ab">${abbr(s)}</span></div>`).join('')}</div>`;
       } else {
         const a = u.def.armor;
-        el.innerHTML = `<div class="sh"><b>${esc(u.name)}</b>${u.immobile ? '<span class="st st-pinned">immobilised</span>' : ''}${u.gunDmg ? '<span class="st st-pinned">gun damaged</span>' : ''}${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
+        el.innerHTML = `${bnHead(u)}<div class="sh"><b>${esc(u.name)}</b>${u.immobile ? '<span class="st st-pinned">immobilised</span>' : ''}${u.gunDmg ? '<span class="st st-pinned">gun damaged</span>' : ''}${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
         <div class="meters"><label>Hull integrity<i><s style="width:${clamp(u.hp / u.def.hp * 100, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
         <div class="vstats"><span>Armour front <b>${a.f}</b> · side <b>${a.s}</b> · rear <b>${a.r}</b> mm</span><span>${u.guns.map(g => `${esc(g.w.name)}${g.ammo !== Infinity ? ' ×' + g.ammo : ''}`).join(' · ')}</span><span>Top speed ${Math.round(u.def.speed * 3.6)} km/h · sight ${u.def.sight} m</span></div>`;
       }
     } else {
-      el.innerHTML = `<div class="sh"><b>${units.length} units selected</b></div><div class="cards">${units.map(u => { const frac = u.kind === 'veh' ? u.hp / u.def.hp : u.live.length / u.soldiers.length; return `<div class="card"><span class="ico ico-${u.def.icon}"></span><span>${esc(u.name)}</span><i><s style="width:${clamp(frac * 100, 0, 100) | 0}%"></s></i></div>`; }).join('')}</div>`;
+      el.innerHTML = `<div class="sh"><b>${units.length} units selected</b></div><div class="cards">${units.map(u => { const frac = u.kind === 'veh' ? u.hp / u.def.hp : u.live.length / u.soldiers.length; return `<div class="card"><span class="ico ico-${u.def.icon}"></span><span>${u.bn ? `<img class="bnmini" src="${bnUrl(u)}" alt="">` : ''}${esc(u.name)}${u.bn ? `<em class="bnsub">${esc(u.bn.short)}</em>` : ''}</span><i><s style="width:${clamp(frac * 100, 0, 100) | 0}%"></s></i></div>`; }).join('')}</div>`;
     }
   }
   openDossier(s) {
@@ -446,7 +446,7 @@ class UI {
     $('dzrank').textContent = known ? p.rank : 'Enemy';
     $('dzname').textContent = known ? `${p.first} ${p.last}` : 'Unidentified';
     $('dznick').textContent = known && p.nick ? `called "${p.nick}"` : '';
-    $('dzrole').textContent = `${s.role} · ${s.squad.name}`;
+    $('dzrole').innerHTML = `${esc(s.role)} · ${esc(s.squad.name)}${s.squad.bn ? `<span class="dz-bn"><img src="${bnUrl(s.squad)}" alt="">${esc(s.squad.bn.name)}</span>` : ''}`;
     const st = $('dzstamp'); st.className = 'dz-stamp ' + (known ? cnd.k : 'unk'); st.textContent = known ? (cnd.k === 'kia' ? 'K.I.A.' : cnd.k === 'fit' ? 'Fit' : cnd.k === 'light' ? 'Wounded' : cnd.k === 'wound' ? 'Wounded' : 'Critical') : 'Observed';
     const scroll = $('dzpaper').scrollTop, E = esc;
     const wl = p.wounds.slice().reverse().map(w => `<div class="dz-w"><b>${clockStr(w.t)}</b><span>${w.site === 'shrapnel' ? 'Shrapnel' : w.site === 'crush' ? 'Crush injuries' : 'Gunshot, ' + E(w.site)} <span style="color:#5a4c33">(${E(w.w)})</span></span></div>`).join('');
@@ -537,6 +537,8 @@ const TIPS = [
   'Squads that stop pick cover facing the enemy: walls, houses, rubble, hedge banks, wrecks and folds in the ground. Cover only counts from the side it faces.',
   'If a squad is flanked it shifts position on its own. Hit it from two sides to pry it loose, or throw a grenade over the wall.',
 ];
+// the battalion line at the top of the selection panel: patch, full designation
+function bnHead(u) { const b = u.bn; if (!b) return ''; return `<div class="bnhead"><img src="${bnUrl(u)}" alt=""><span><b>${esc(b.name)}</b>${b.tac ? `<em>${/^\d+$/.test(b.tac) ? 'Vehicle ' : ''}${esc(b.tac)}</em>` : ''}</span></div>`; }
 function activityOf(s) {
   if (!s.alive) return '';
   const now = G.time;
