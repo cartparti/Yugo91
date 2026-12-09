@@ -510,6 +510,62 @@ body.touch .pmhud{max-width:45vw}
  body.touch .bnhead span{display:none}
  body.touch .card .bnsub{display:none}
 }
+
+/* ---- true full-screen height: iOS home-screen apps report a short viewport, JS measures the real one ---- */
+html,body{height:var(--apph,100%)}
+#cv,#ov,#hud,#start,#end,#loading,#help,#glerr,#pausem,#pm{bottom:auto!important;height:var(--apph,100%)!important}
+
+/* ---- call-in targeting bar ---- */
+#callbar{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:12px;padding:8px 10px 8px 14px;width:max-content;max-width:min(640px,94vw);border-left:3px solid var(--blue);pointer-events:auto}
+#callbar[hidden]{display:none}
+#cbtext{display:grid;grid-template-columns:auto auto;gap:1px 10px;align-items:baseline;font-size:13px;line-height:1.3}
+#cbtext b{font:800 15px/1 "Big Shoulders Display","Barlow",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#cfe3ff}
+#cbtext i{font-style:normal;color:var(--gold);font-weight:700;font-size:12px}
+#cbtext span{grid-column:1/-1;color:#d6cfbb}
+#callbar .cbb{display:flex;gap:6px;flex:none}
+#callbar .chip{min-height:40px;padding:8px 14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;font-size:11px}
+#cbok{background:linear-gradient(180deg,var(--gold2,#f2cf73),var(--gold));color:#17150f!important;border-color:var(--gold)!important}
+#cbok:disabled{opacity:.35;filter:grayscale(1)}
+.ru.armed{border-color:var(--gold)!important;background:rgba(227,181,76,.16)!important}
+#drawer .cin{font-weight:900;color:var(--gold);margin-right:2px}
+
+/* ---- phones: one coherent layout ---- */
+@media (max-height:520px),(max-width:600px){
+ body.touch #helpbtn{display:none!important} /* the field manual lives in the pause menu */
+ body.touch #drawer{border-color:rgba(227,181,76,.55);color:#f3e2b5}
+ body.touch #drawer.on{background:linear-gradient(180deg,var(--gold2,#f2cf73),var(--gold));color:#17150f}
+ body.touch #drawer.on .cin{color:#17150f}
+ body.touch #hud.nosel #orders{display:none!important}
+ body.touch #hud.calling #orders,body.touch #hud.calling #sel,body.touch #hud.drawer-open #orders,body.touch #hud.drawer-open #sel{display:none!important}
+ body.touch #side .ru{min-height:48px}
+ body.touch #toast{top:calc(env(safe-area-inset-top) + 104px)}
+}
+/* portrait: buttons row under the notch, score row beneath it, minimap and log below that */
+@media (orientation:portrait) and (max-width:600px){
+ body.touch #menu{top:calc(env(safe-area-inset-top) + 6px)}
+ body.touch #res{top:calc(env(safe-area-inset-top) + 6px)}
+ body.touch #score{top:calc(env(safe-area-inset-top) + 50px);left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));transform:none;justify-content:space-between;animation-name:hudDown!important}
+ body.touch #score .bar{flex:1;width:auto;min-width:24px}
+ body.touch #log{top:calc(env(safe-area-inset-top) + 92px)}
+ body.touch #mini{top:calc(env(safe-area-inset-top) + 92px)}
+ body.touch #fps{top:calc(env(safe-area-inset-top) + 92px)}
+ /* the call-in list becomes a bottom sheet with big cards */
+ body.touch #side{top:auto!important;left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom))!important;width:auto;max-height:62%;padding:10px}
+ body.touch #roster,body.touch #arty{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ body.touch #side .ru{margin:0}
+ body.touch #callbar{top:auto;bottom:calc(max(6px,env(safe-area-inset-bottom)) + 4px);left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));transform:none;width:auto;max-width:none;flex-wrap:wrap}
+ body.touch #callbar .cbb{width:100%}body.touch #callbar .chip{flex:1;min-height:46px;justify-content:center}
+ body.touch #dossier{top:calc(env(safe-area-inset-top) + 92px)}
+ body.touch #deploy{top:calc(env(safe-area-inset-top) + 92px)}
+ body.touch .pmhud{top:calc(env(safe-area-inset-top) + 92px)}
+}
+/* landscape phones: keep the score clear of the buttons and the notch */
+@media (orientation:landscape) and (max-height:520px){
+ body.touch #menu{left:max(6px,env(safe-area-inset-left))}
+ body.touch #res{right:max(6px,env(safe-area-inset-right))}
+ body.touch #callbar{top:calc(env(safe-area-inset-top) + 46px);max-width:min(560px,70vw)}
+ body.touch #roster,body.touch #arty{display:grid;grid-template-columns:1fr;gap:4px}
+}
 </style>
 </head>
 <body>
@@ -626,7 +682,7 @@ body.touch .pmhud{max-width:45vw}
     <button class="chip" id="pause" title="Pause (P)" aria-label="Pause"><span class="lg">Pause</span><span class="m-sh">❚❚</span><kbd>P</kbd></button>
     <button class="chip on" data-spd="1">1×</button><button class="chip" data-spd="2">2×</button><button class="chip" data-spd="3">3×</button>
     <button class="chip" id="spdcyc" hidden aria-label="Game speed">1×</button>
-    <button class="chip" id="drawer" hidden>Units</button>
+    <button class="chip" id="drawer" hidden><span class="cin">+</span> Call in</button>
     <span class="chip volchip" style="display:flex;gap:6px;align-items:center">Vol<input id="vol" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="Volume"></span>
   </div>
   <div id="score" class="glass">
@@ -659,6 +715,7 @@ body.touch .pmhud{max-width:45vw}
     </div>
   </div>
   <div id="tip" class="glass" hidden></div>
+  <div id="callbar" class="glass" hidden><span id="cbtext"></span><span class="cbb"><button id="cbok" class="chip">Confirm</button><button id="cbx" class="chip">Cancel</button></span></div>
   <div id="dossier" hidden>
     <div class="dz-head"><span class="dz-fac" id="dzfac"></span><span id="dzno"></span><button id="dzclose" aria-label="Close file" title="Close (Esc)">✕</button></div>
     <div class="dz-paper" id="dzpaper">
@@ -705,6 +762,19 @@ body.touch .pmhud{max-width:45vw}
 
 <div id="end" hidden><div class="sbox"><h2 id="endt">Victory</h2><p id="endp"></p><button id="again">Main menu</button> <button id="rematch" class="chip">Fight again</button></div></div>
 
+<script>
+// iOS home-screen apps can report a viewport shorter than the screen: measure it and size the game to the real height
+(function () {
+  const fit = () => {
+    const st = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+    let h = window.innerHeight;
+    if (st && screen.height) { const port = innerHeight >= innerWidth, sh = port ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width); if (sh > h && sh - h < 140) h = sh; }
+    document.documentElement.style.setProperty('--apph', h + 'px');
+  };
+  fit(); addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(() => { fit(); dispatchEvent(new Event('resize')); }, 250));
+  if (window.visualViewport) visualViewport.addEventListener('resize', fit);
+})();
+</script>
 <script src="js/vendor/three.min.js"></script>
 <script src="js/util.js"></script>
 <script src="js/data.js"></script>

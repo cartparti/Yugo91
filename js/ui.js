@@ -61,13 +61,13 @@ class UI {
     $('enname').textContent = `Opposing: ${FACTIONS[g.aiFaction].name}`;
     $('roster').innerHTML = ROSTER[fac].map(k => { const u = UNITS[k]; return `<button class="ru" data-buy="${k}" title="${esc(u.desc)}"><span class="ico ico-${u.icon}"></span><span class="rn">${esc(u.name)}</span><span class="rc">${u.cost}</span><i class="cdbar"></i></button>`; }).join('');
     $('arty').innerHTML = ARTY[fac].map(a => `<button class="ru art" data-arty="${a.id}" title="${esc(a.desc)}"><span class="ico ico-art"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
-    $('roster').querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => { if (!g.buy(0, b.dataset.buy)) this.flashMsg('Not enough command points or still on cooldown'); }));
-    $('arty').querySelectorAll('[data-arty]').forEach(b => b.addEventListener('click', () => { this.artyMode = this.artyMode === b.dataset.arty ? null : b.dataset.arty; this.order = null; this.updateCursor(); }));
+    $('roster').querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => this.startCall('unit', b.dataset.buy)));
+    $('arty').querySelectorAll('[data-arty]').forEach(b => b.addEventListener('click', () => this.startCall('arty', b.dataset.arty)));
     $('flags').innerHTML = g.map.flags.map((f, i) => `<span class="fl" data-fi="${i}" data-l="${f.letter}">${f.letter}</span>`).join('');
     $('flags').querySelectorAll('[data-fi]').forEach(b => b.addEventListener('click', () => { const f = g.map.flags[+b.dataset.fi]; this.r.cam.x = f.x; this.r.cam.y = f.y; }));
   }
   flashMsg(m) { const e = $('toast'); e.textContent = m; e.classList.add('show'); clearTimeout(this.tt); this.tt = setTimeout(() => e.classList.remove('show'), 1600); }
-  updateCursor() { this.cv.style.cursor = this.artyMode ? 'crosshair' : this.order ? 'cell' : 'default'; document.querySelectorAll('[data-arty]').forEach(b => b.classList.toggle('armed', b.dataset.arty === this.artyMode)); document.querySelectorAll('[data-ord]').forEach(b => b.classList.toggle('armed', b.dataset.ord === this.order)); }
+  updateCursor() { this.cv.style.cursor = this.artyMode || this.callUnit ? 'crosshair' : this.order ? 'cell' : 'default'; document.querySelectorAll('[data-arty]').forEach(b => b.classList.toggle('armed', b.dataset.arty === this.artyMode)); document.querySelectorAll('[data-buy]').forEach(b => b.classList.toggle('armed', b.dataset.buy === this.callUnit)); document.querySelectorAll('[data-ord]').forEach(b => b.classList.toggle('armed', b.dataset.ord === this.order)); }
   bindInput() {
     const cv = $('cv');
     window.addEventListener('resize', () => this.r && this.r.resize());
@@ -82,7 +82,7 @@ class UI {
       cv.focus();
       const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top;
       if (this.pm) { this.pm.mouseDown(e); return; }
-      if (e.button === 0 && this.artyMode) { this.placeArty(); return; }
+      if (e.button === 0 && (this.artyMode || this.callUnit)) { this.placeCall(); return; }
       if (e.button === 0 && this.order) { this.command(e.shiftKey); return; }
       this.drag = { x: this.mouse.x, y: this.mouse.y, btn: e.button, pan: e.button === 0 && this.keys[' '] };
     });
@@ -91,7 +91,7 @@ class UI {
       if (!this.drag) return;
       const d = this.drag; this.drag = null;
       if (d.btn === 0 && !d.pan) { if (this.box) this.boxSelect(e.shiftKey); else this.clickSelect(e.shiftKey); this.box = null; }
-      else if (d.btn === 2) { if (this.artyMode) { this.artyMode = null; this.updateCursor(); } else this.command(e.shiftKey, e.ctrlKey || e.altKey); }
+      else if (d.btn === 2) { if (this.artyMode || this.callUnit) this.cancelCall(); else this.command(e.shiftKey, e.ctrlKey || e.altKey); }
     });
     cv.addEventListener('dblclick', e => {
       const u = this.unitAt(this.mouse.x, this.mouse.y); if (!u || u.team !== 0) return;
@@ -113,10 +113,10 @@ class UI {
       if (!$('pausem').hidden) { if (k === 'escape') this.closePause(); return; }
       if (this.pm) { if (k === 'escape' && !e.repeat) { this.pm.exit(); return; } this.pm.key(k, true, e); return; }
       if (k === 'v' && !e.repeat) { this.takePoint(); return; }
-      if (k === 'escape' && !this.dz && !this.order && !this.artyMode && !this.sel.size && $('help').hidden) { this.openPause(); return; }
+      if (k === 'escape' && !this.dz && !this.order && !this.artyMode && !this.callUnit && !this.sel.size && $('help').hidden) { this.openPause(); return; }
       if (k === ' ') { e.preventDefault(); }
       if (k === 'p' || k === 'pause') this.togglePause();
-      if (k === 'escape') { if (this.dz && !this.order && !this.artyMode) this.closeDossier(); this.order = null; this.artyMode = null; this.updateCursor(); if (!$('help').hidden) $('help').hidden = true; }
+      if (k === 'escape') { if (this.dz && !this.order && !this.artyMode && !this.callUnit) this.closeDossier(); this.order = null; if (this.artyMode || this.callUnit) this.cancelCall(); this.updateCursor(); if (!$('help').hidden) $('help').hidden = true; }
       if (k === 'a' && !e.ctrlKey) this.setOrder('amove');
       if (k === 'f') this.setOrder('fast');
       if (k === 'r') this.setOrder('reverse');
@@ -143,7 +143,9 @@ class UI {
     document.querySelectorAll('[data-spd]').forEach(b => b.addEventListener('click', () => this.setSpeed(+b.dataset.spd)));
     $('vol').addEventListener('input', e => this.sfx.setVol(+e.target.value));
     $('spdcyc').addEventListener('click', () => this.setSpeed(this.speed % 3 + 1));
-    $('drawer').addEventListener('click', () => { const o = $('side').classList.toggle('open'); $('drawer').classList.toggle('on', o); });
+    $('drawer').addEventListener('click', () => this.setDrawer(!$('side').classList.contains('open')));
+    $('cbok').addEventListener('click', () => { if (this.callPt) this.commitCall(this.callPt.x, this.callPt.y); });
+    $('cbx').addEventListener('click', () => this.cancelCall());
     $('fsbtn').addEventListener('click', () => { const d = document; if (d.fullscreenElement) d.exitFullscreen().catch(() => {}); else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => this.flashMsg('Full screen is not available here')); else this.flashMsg('Full screen is not available here'); });
     $('dzclose').addEventListener('click', () => this.closeDossier());
     $('dzprev').addEventListener('click', () => this.cycleDossier(-1));
@@ -161,7 +163,7 @@ class UI {
     const pos = t => { const r = cv.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
     const two = () => { const [a, b] = [...T.pts.values()]; return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x) }; };
     cv.addEventListener('touchstart', e => {
-      e.preventDefault(); if (!this.game) return;
+      e.preventDefault(); if (!this.game) return; this.camGo = null;
       this.touch = true; document.body.classList.add('touch'); this.mouseIn = false; $('tip').hidden = true;
       if (this.pm) { for (const t of e.changedTouches) { const p = pos(t); this.pm.touchStart(t, p.x, p.y); } return; }
       for (const t of e.changedTouches) T.pts.set(t.identifier, pos(t));
@@ -216,7 +218,7 @@ class UI {
   }
   // a single tap: arm-mode first, then own unit → select, enemy → attack, ground → move
   tap() {
-    if (this.artyMode) { this.placeArty(); return; }
+    if (this.artyMode || this.callUnit) { this.placeCall(); return; }
     const own = this.unitAt(this.mouse.x, this.mouse.y, 0);
     if (this.order) { this.command(false); return; }
     const man = this.soldierAt(this.mouse.x, this.mouse.y);
@@ -284,7 +286,7 @@ class UI {
   teardown() {
     if (this.pm) this.pm.exit();
     if (this.r) { try { this.r.dispose(); } catch (e) { console.warn(e); } }
-    this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null;
+    this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null; this.callUnit = null; this.callPt = null; this.camGo = null; $('callbar').hidden = true; $('hud').classList.remove('calling', 'drawer-open');
     $('hud').hidden = true; $('end').hidden = true; $('deploy').hidden = true; $('dossier').hidden = true; $('help').hidden = true;
   }
   quitToMenu() { this.teardown(); $('start').hidden = false; this.menu.page('skirmish'); }
@@ -375,6 +377,65 @@ class UI {
     } else this.issueMove(wx, wy, this.order || (fast ? 'fast' : 'move'));
     if (!shift) { this.order = null; this.updateCursor(); }
   }
+  // ---- call-ins: reinforcements to a landing zone you pick, fire missions on a spot you pick ----
+  setDrawer(o) { $('side').classList.toggle('open', o); $('drawer').classList.toggle('on', o); $('hud').classList.toggle('drawer-open', o); }
+  startCall(kind, id) {
+    const g = this.game, item = kind === 'unit' ? UNITS[id] : ARTY[g.playerFaction].find(a => a.id === id);
+    if (!item) return;
+    if ((kind === 'unit' ? this.callUnit : this.artyMode) === id) { this.cancelCall(); return; }
+    if (g.points[0] < item.cost) { this.flashMsg(`Need ${item.cost} command points`); return; }
+    if ((g.cool[0][id] || 0) > g.time) { this.flashMsg(`${item.name} ready in ${Math.ceil(g.cool[0][id] - g.time)}s`); return; }
+    this.callUnit = kind === 'unit' ? id : null; this.artyMode = kind === 'arty' ? id : null; this.callPt = null; this.order = null;
+    if (this.touch) this.setDrawer(false);
+    // if no friendly landing ground is in view, glide the camera to the nearest piece of it
+    if (kind === 'unit' && this.r) {
+      const c = this.r.cam, m = this.r.s2w(innerWidth / 2, innerHeight / 2) || [c.x, c.y];
+      if (!g.inZone(0, m[0], m[1])) {
+        let best = null, bd = 1e9;
+        for (const z of g.callZones(0)) { const p = z.strip ? [clamp(m[0], z.x0 + 40, z.x1 - 40), m[1]] : [z.x, z.y], d = dist(m[0], m[1], p[0], p[1]); if (d < bd) { bd = d; best = p; } }
+        if (best) this.camGo = { x: c.x + best[0] - m[0], y: c.y + best[1] - m[1] };
+      }
+    }
+    this.updateCallbar(); this.updateCursor();
+  }
+  cancelCall() { this.callUnit = null; this.artyMode = null; this.callPt = null; this.updateCallbar(); this.updateCursor(); }
+  callWorld() {
+    if (this.callPt) return [this.callPt.x, this.callPt.y];
+    if (!this.touch && this.mouseIn && this.r) return this.r.s2w(this.mouse.x, this.mouse.y);
+    return null;
+  }
+  updateCallbar() {
+    const bar = $('callbar'), g = this.game, on = !!(this.callUnit || this.artyMode);
+    bar.hidden = !on; $('hud').classList.toggle('calling', on); if (!on) return;
+    const verb = this.touch ? 'Tap' : 'Click', pt = this.callPt;
+    let txt;
+    if (this.callUnit) {
+      const u = UNITS[this.callUnit], ok = pt && g.inZone(0, pt.x, pt.y);
+      txt = `<b>${esc(u.name)}</b> <i>${u.cost} CP</i><span>${!pt ? `${verb} a landing zone inside the blue areas: your start line or a village you hold.` : ok ? 'Landing zone marked. Confirm to send them.' : 'Outside friendly ground. Pick a spot inside the blue areas.'}</span>`;
+      $('cbok').disabled = !ok;
+    } else {
+      const a = ARTY[g.playerFaction].find(a => a.id === this.artyMode), seen = pt && g.visibleArea(pt.x, pt.y, 0);
+      txt = `<b>${esc(a.name)}</b> <i>${a.cost} CP</i><span>${!pt ? `${verb} the target area.${this.touch ? '' : ' Unobserved targets get a wider spread.'}` : seen ? 'Target observed. Confirm the fire mission.' : 'Nobody can see this spot: the rounds will land wider. Confirm to fire anyway.'}</span>`;
+      $('cbok').disabled = !pt;
+    }
+    $('cbtext').innerHTML = txt; $('cbok').hidden = !this.touch;
+  }
+  placeCall() {
+    const w = this.r.s2w(this.mouse.x, this.mouse.y); if (!w) return;
+    if (this.touch) { this.callPt = { x: w[0], y: w[1] }; this.updateCallbar(); return; } // touch: mark first, then confirm
+    this.commitCall(w[0], w[1]);
+  }
+  commitCall(x, y) {
+    const g = this.game;
+    if (this.callUnit) {
+      if (!g.inZone(0, x, y)) { this.flashMsg('Pick a spot inside the blue areas'); return; }
+      if (!g.callIn(0, this.callUnit, x, y)) { this.flashMsg('Not enough command points or still on cooldown'); return; }
+      this.marks.push({ x, y, t: performance.now(), col: 'rgba(120,180,245,A)' });
+    } else if (this.artyMode) {
+      if (!g.callArty(0, this.artyMode, x, y)) { this.flashMsg('Not enough command points or battery reloading'); return; }
+    }
+    this.cancelCall();
+  }
   placeArty() {
     const w = this.r.s2w(this.mouse.x, this.mouse.y); if (!w) return;
     const [wx, wy] = w;
@@ -404,12 +465,13 @@ class UI {
     }
     tip.innerHTML = html; tip.hidden = !html || !this.mouseIn;
     tip.style.transform = `translate(${Math.min(this.mouse.x + 16, this.cv.clientWidth - 230)}px,${this.mouse.y + 18}px)`;
-    this.cv.style.cursor = this.artyMode ? 'crosshair' : this.order ? 'cell' : u && u.team === 1 && this.sel.size ? 'crosshair' : 'default';
+    this.cv.style.cursor = this.artyMode || this.callUnit ? 'crosshair' : this.order ? 'cell' : u && u.team === 1 && this.sel.size ? 'crosshair' : 'default';
   }
   refreshSel() {
     for (const u of [...this.sel]) if (!u.alive) this.sel.delete(u);
     const units = [...this.sel];
     const el = $('sel');
+    $('hud').classList.toggle('nosel', !units.length);
     if (!units.length) { el.innerHTML = this.touch ? '<p class="empty">Tap a unit to select it. Press and hold, then drag, to box-select. Tap the ground to move, tap an enemy to attack.</p>' : '<p class="empty">Drag a box or click a marker to select. Right-click to move, right-click an enemy to attack.</p>'; return; }
     if (units.length === 1) {
       const u = units[0];
@@ -511,6 +573,7 @@ class UI {
     }
     if (px || py || (this.drag && this.drag.pan)) { if (this.follow) { this.follow = null; $('dzfollow').classList.remove('on'); } }
     if ((px || py) && !this.pm) this.r.panScreen(px, py);
+    if (this.camGo) { const c = this.r.cam, k = Math.min(1, dt * 3.5); c.x += (this.camGo.x - c.x) * k; c.y += (this.camGo.y - c.y) * k; if (Math.hypot(this.camGo.x - c.x, this.camGo.y - c.y) < 2) this.camGo = null; }
     if (this.follow) { const s = this.follow, b = s.alive ? s : s.body; if (b) { const k = Math.min(1, dt * 4); this.r.cam.x += (b.x - this.r.cam.x) * k; this.r.cam.y += (b.y - this.r.cam.y) * k; } }
     if (!this.paused && !this.game.over) {
       this.acc += dt * this.speed;

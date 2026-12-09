@@ -589,9 +589,38 @@ class Renderer {
     }
     // arty
     for (const f of g.fx) if (f.type === 'artyMark' && f.team === pt) { const k = f.t / f.life; ctx.strokeStyle = `rgba(240,140,80,${0.75 * (1 - k * 0.5)})`; ctx.lineWidth = 1.5; ctx.setLineDash([8, 6]); this.ring(ctx, f.x, f.y, f.r); ctx.stroke(); ctx.setLineDash([]); }
-    if (ui.artyMode && ui.mouseIn) {
-      const a = ARTY[g.playerFaction].find(a => a.id === ui.artyMode); const w = this.s2w(ui.mouse.x, ui.mouse.y);
-      if (w) { const ok = g.visibleArea(w[0], w[1], pt); ctx.strokeStyle = ok ? 'rgba(240,170,80,.95)' : 'rgba(240,80,70,.8)'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 6]); this.ring(ctx, w[0], w[1], a.spread); ctx.stroke(); ctx.setLineDash([]); this.ring(ctx, w[0], w[1], 2); ctx.stroke(); }
+    // call-ins: friendly landing zones, the marked spot, and reinforcements on their way
+    const cw = ui.callWorld ? ui.callWorld() : null, t2 = performance.now() / 1000;
+    if (ui.callUnit) {
+      ctx.save(); ctx.setLineDash([7, 6]);
+      for (const z of g.callZones(pt)) {
+        ctx.beginPath();
+        if (z.strip) { // only the stretch near the camera: far-off corners project badly and break the fill
+          const y0 = Math.max(0, this.cam.y - 320), y1 = Math.min(this.m.H, this.cam.y + 320), steps = 20; ctx.moveTo(...this.w2s(z.x1, y0, 0.3)); for (let k = 1; k <= steps; k++) ctx.lineTo(...this.w2s(z.x1, y0 + (y1 - y0) * k / steps, 0.3)); for (let k = steps; k >= 0; k--) ctx.lineTo(...this.w2s(Math.max(z.x0, this.cam.x - 420, 1), y0 + (y1 - y0) * k / steps, 0.3)); ctx.closePath(); }
+        else this.ring(ctx, z.x, z.y, z.r, 0.3);
+        ctx.fillStyle = `rgba(110,170,240,${0.17 + Math.sin(t2 * 3) * 0.05})`; ctx.fill(); ctx.strokeStyle = 'rgba(130,185,250,.85)'; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      ctx.restore();
+      if (cw) { const ok = g.inZone(pt, cw[0], cw[1]), col = ok ? '120,200,245' : '240,90,75', c = this.w2s(cw[0], cw[1], 0.3);
+        ctx.strokeStyle = `rgba(${col},.95)`; ctx.lineWidth = 2; this.ring(ctx, cw[0], cw[1], 7 + Math.sin(t2 * 5) * 0.8, 0.3); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
+        const lb = (ok ? '' : 'NOT FRIENDLY GROUND · ') + UNITS[ui.callUnit].name.toUpperCase(); ctx.font = '700 10px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 12;
+        ctx.fillStyle = 'rgba(12,12,10,.82)'; ctx.fillRect(c[0] - tw / 2, c[1] - 34, tw, 15); ctx.fillStyle = `rgb(${col})`; ctx.fillText(lb, c[0], c[1] - 23); }
+    }
+    if (ui.artyMode && cw) {
+      const a = ARTY[g.playerFaction].find(a => a.id === ui.artyMode), seen = g.visibleArea(cw[0], cw[1], pt), r = a.spread * (seen ? 1 : 1.6);
+      ctx.strokeStyle = seen ? 'rgba(240,170,80,.95)' : 'rgba(240,120,80,.8)'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 6]); this.ring(ctx, cw[0], cw[1], r); ctx.stroke(); ctx.setLineDash([]); this.ring(ctx, cw[0], cw[1], 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(240,140,70,.08)'; this.ring(ctx, cw[0], cw[1], r); ctx.fill();
+      const c = this.w2s(cw[0], cw[1], 0.3), lb = (seen ? '' : 'UNOBSERVED · ') + a.name.toUpperCase(); ctx.font = '700 10px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 12;
+      ctx.fillStyle = 'rgba(12,12,10,.82)'; ctx.fillRect(c[0] - tw / 2, c[1] - 30, tw, 15); ctx.fillStyle = '#f0b060'; ctx.fillText(lb, c[0], c[1] - 19);
+    }
+    if (g.inbound) for (const cI of g.inbound) {
+      if (cI.team !== pt) continue; const c = this.w2s(cI.x, cI.y, 0.3); if (!on(c)) continue;
+      const k = clamp((g.time - cI.t0) / (cI.t - cI.t0), 0, 1);
+      ctx.strokeStyle = 'rgba(120,180,245,.35)'; ctx.lineWidth = 3; this.ring(ctx, cI.x, cI.y, 6, 0.3); ctx.stroke();
+      ctx.strokeStyle = 'rgba(140,195,255,.95)'; ctx.beginPath(); for (let q = 0; q <= 32 * k; q++) { const an = -Math.PI / 2 + q / 32 * TAU, p2 = this.w2s(cI.x + Math.cos(an) * 6, cI.y + Math.sin(an) * 6, 0.3); q ? ctx.lineTo(p2[0], p2[1]) : ctx.moveTo(p2[0], p2[1]); } ctx.stroke();
+      const lb = `${cI.name.toUpperCase()} · ${Math.max(0, Math.ceil(cI.t - g.time))}s`; ctx.font = '700 10px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 12;
+      ctx.fillStyle = 'rgba(12,12,10,.8)'; ctx.fillRect(c[0] - tw / 2, c[1] - 28, tw, 15); ctx.fillStyle = '#9cc8ff'; ctx.fillText(lb, c[0], c[1] - 17);
     }
     for (const mk of ui.marks) { const k = (performance.now() - mk.t) / 600; if (k > 1) continue; ctx.strokeStyle = mk.col.replace('A', 1 - k); ctx.lineWidth = 2; this.ring(ctx, mk.x, mk.y, 2 + k * 6); ctx.stroke(); }
     if (ui.box) { const b = ui.box; ctx.strokeStyle = 'rgba(240,205,90,.9)'; ctx.fillStyle = 'rgba(240,205,90,.08)'; ctx.lineWidth = 1; ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }

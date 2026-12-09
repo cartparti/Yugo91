@@ -70,16 +70,47 @@ class Game {
     if (team === this.playerTeam) this.log(`${def.name} arriving from the west.`, team);
     return u;
   }
+  // where reinforcements may be called in: your own start area, and around villages you hold
+  callZones(team) {
+    const W = this.map.W, z = [{ strip: true, x0: team === 0 ? 0 : W - 170, x1: team === 0 ? 170 : W }];
+    for (const f of this.map.flags) if (f.owner === team) z.push({ x: f.x, y: f.y, r: 75, name: f.name });
+    return z;
+  }
+  inZone(team, x, y) { return this.map.inside(x, y) && this.callZones(team).some(z => z.strip ? x >= z.x0 && x <= z.x1 : dist(x, y, z.x, z.y) <= z.r); }
+  // a reinforcement called to a chosen spot: it drives in over the next few seconds and arrives there
+  callIn(team, type, x, y) {
+    const def = UNITS[type]; if (!def || !this.inZone(team, x, y)) return false;
+    if (this.points[team] < def.cost || (this.cool[team][type] || 0) > this.time) return false;
+    this.points[team] -= def.cost; this.cool[team][type] = this.time + def.cd;
+    const eta = def.kind === 'veh' ? 9 : 6;
+    (this.inbound = this.inbound || []).push({ team, type, x, y, t: this.time + eta, t0: this.time, name: def.name });
+    if (team === this.playerTeam) { this.log(`${def.name} en route, arriving in ${eta}s.`, team); this.sound('radio', x, y, true); }
+    return true;
+  }
+  updateInbound() {
+    if (!this.inbound || !this.inbound.length) return;
+    for (let i = this.inbound.length - 1; i >= 0; i--) {
+      const c = this.inbound[i]; if (this.time < c.t) continue; this.inbound.splice(i, 1);
+      // they come up from behind your lines and run the last stretch to the spot you picked
+      const back = c.team === 0 ? -1 : 1, sx = clamp(c.x + back * 35, 8, this.map.W - 8);
+      const u = this.spawn(c.team, c.type, sx, c.y, false);
+      if (u.kind === 'squad') u.heading = c.team === 0 ? 0 : Math.PI; else { u.hd = u.tr = c.team === 0 ? 0 : Math.PI; }
+      u.order(c.x, c.y, 'fast');
+      if (c.team === this.playerTeam) this.log(`${c.name} (${u.bn ? u.bn.short : ''}) has arrived.`, c.team);
+    }
+  }
   callArty(team, artyId, x, y) {
     const a = ARTY[this.factionOf(team)].find(a => a.id === artyId); if (!a) return false;
     if (this.points[team] < a.cost || (this.cool[team][artyId] || 0) > this.time) return false;
     this.points[team] -= a.cost; this.cool[team][artyId] = this.time + a.cd;
+    // fire on a spot nobody can see is adjusted by map and guesswork: it lands wider
+    const seen = this.visibleArea(x, y, team), spread = a.spread * (seen ? 1 : 1.6);
     for (let i = 0; i < a.rounds; i++) {
-      const r = Math.sqrt(RNG()) * a.spread, an = rand(0, TAU);
+      const r = Math.sqrt(RNG()) * spread, an = rand(0, TAU);
       this.strikes.push({ t: this.time + a.delay + i * a.interval * rand(0.7, 1.3), x: x + Math.cos(an) * r, y: y + Math.sin(an) * r, he: a.he, team, rocket: a.rocket });
     }
-    this.fx.push({ type: 'artyMark', x, y, r: a.spread, t: 0, life: a.delay + a.rounds * a.interval + 1, team });
-    if (team === this.playerTeam) { this.log(`${a.name}: fire mission confirmed, ${a.delay}s.`, team); this.sound('radio', x, y, true); }
+    this.fx.push({ type: 'artyMark', x, y, r: spread, t: 0, life: a.delay + a.rounds * a.interval + 1, team });
+    if (team === this.playerTeam) { this.log(`${a.name}: fire mission confirmed${seen ? '' : ' (unobserved, wider spread)'}, ${a.delay}s.`, team); this.sound('radio', x, y, true); }
     else if (this.visibleArea(x, y, 0)) this.log('Incoming artillery!', 1);
     return true;
   }
@@ -271,6 +302,7 @@ class Game {
   update(dt) {
     if (this.over || this.deploy) return;
     this.time += dt;
+    this.updateInbound();
     if (this.infilT && this.time > this.infilT) { this.infilT = 0; for (const u of this.units) if (u.stealth0) u.stealth = u.stealth0; this.log('First light is gone. The enemy can see you as well as you see him.', 0); }
     // economy
     const owned = [0, 0]; for (const f of this.map.flags) if (f.owner >= 0) owned[f.owner]++;
@@ -336,7 +368,12 @@ class AICommander {
       this.next = pick(pool);
       if (UNITS[this.next].cost > 600 && RNG() < 0.5) this.next = pick(inf);
     }
-    if (mine.length < 16 && g.points[team] >= UNITS[this.next].cost + 40) { if (g.buy(team, this.next)) this.next = null; }
+    if (mine.length < 16 && g.points[team] >= UNITS[this.next].cost + 40) {
+      // the AI feeds reinforcements forward through the villages it holds, or brings them on at its own edge
+      const held = g.map.flags.filter(f => f.owner === team).sort((a, b) => team === 1 ? a.x - b.x : b.x - a.x);
+      const ok = held.length && RNG() < 0.45 ? g.callIn(team, this.next, held[0].x + rand(-25, 25), held[0].y + rand(-25, 25)) : g.buy(team, this.next);
+      if (ok) this.next = null;
+    }
     if ((g.cool[team][this.next] || 0) > g.time) this.next = null;
     // artillery
     if (this.artyT <= 0) {
