@@ -599,7 +599,7 @@ class Renderer {
   plate(ctx, u, x, y, sel) {
     // battalion patch on the left, the NATO type symbol on the right
     const img = bnImg(u), pw = img ? 24 : 0; x += pw / 2;
-    const mine = u.team === this.g.playerTeam, w = 30, h = 18, l = Math.round(x - w / 2) + 0.5, t = Math.round(y - h / 2) + 0.5, r = l + w, b = t + h, c = 4;
+    const mine = u.team === this.g.playerTeam, w = 34, h = 20, l = Math.round(x - w / 2) + 0.5, t = Math.round(y - h / 2) + 0.5, r = l + w, b = t + h, c = 4;
     const tc = sel ? '255,214,110' : mine ? '125,182,250' : '245,105,88';
     ctx.beginPath(); ctx.moveTo(l + c, t); ctx.lineTo(r, t); ctx.lineTo(r, b - c); ctx.lineTo(r - c, b); ctx.lineTo(l, b); ctx.lineTo(l, t + c); ctx.closePath();
     const gr = ctx.createLinearGradient(0, t, 0, b); gr.addColorStop(0, sel ? 'rgba(78,64,28,.92)' : 'rgba(30,31,27,.88)'); gr.addColorStop(1, sel ? 'rgba(46,38,16,.92)' : 'rgba(12,12,10,.88)');
@@ -617,16 +617,8 @@ class Renderer {
         ctx.fillStyle = sel ? '#ffe2a0' : '#e6e0cc'; ctx.fillText(label, cx0, ty + 8.5);
       }
     }
-    ctx.strokeStyle = `rgb(${tc})`; ctx.lineWidth = 1.3; ctx.beginPath(); const ic = u.def.icon, cx = x, cy = y, il = l + 5, ir = r - 5, it = t + 4, ib = b - 4;
-    if (ic === 'inf' || ic === 'mg' || ic === 'at' || ic === 'sn' || ic === 'ifv') { ctx.moveTo(il, it); ctx.lineTo(ir, ib); ctx.moveTo(ir, it); ctx.lineTo(il, ib); }
-    if (ic === 'mg') { ctx.moveTo(cx, it); ctx.lineTo(cx, ib); }
-    if (ic === 'at' || ic === 'td') { ctx.moveTo(il, ib); ctx.lineTo(cx, it); ctx.lineTo(ir, ib); }
-    if (ic === 'sn') { ctx.moveTo(cx - 4, cy); ctx.lineTo(cx + 4, cy); }
-    if (ic === 'mor') { ctx.moveTo(cx, ib); ctx.lineTo(cx, it); ctx.moveTo(cx - 3, it + 3); ctx.lineTo(cx, it); ctx.lineTo(cx + 3, it + 3); }
-    if (ic === 'tank' || ic === 'ifv' || ic === 'td') { ctx.moveTo(cx + w * 0.3, cy); ctx.ellipse(cx, cy, w * 0.3, h * 0.22, 0, 0, TAU); }
-    if (ic === 'rec') { ctx.moveTo(il, ib); ctx.lineTo(ir, it); }
-    if (ic === 'aa') { ctx.moveTo(il, ib); ctx.quadraticCurveTo(cx, it - 5, ir, ib); }
-    ctx.stroke();
+    // what the unit is, as a picture: rifle, machine gun, launcher, tank...
+    drawTypeGlyph(ctx, u.def.icon, x, y + 0.5, (w - 7) / 2, `rgb(${tc})`, sel ? 'rgb(60,50,22)' : 'rgb(22,22,19)');
     const frac = u.kind === 'veh' ? Math.max(0, u.hp / u.def.hp) : u.live.length / u.soldiers.length, seg = u.kind === 'veh' ? 5 : u.soldiers.length, sw = (w + pw) / seg;
     ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(l - 1 - pw, b + 2, w + 2 + pw, 5);
     const hc = frac > 0.6 ? '#a8dc7c' : frac > 0.3 ? '#efc350' : '#ef6a4e';

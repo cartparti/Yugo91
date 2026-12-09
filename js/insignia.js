@@ -154,3 +154,57 @@ function drawEmblem(s, px = 64) {
 }
 function bnImg(u) { const b = u.bn; if (!b) return null; if (!b.img) b.img = drawEmblem(b, 64); return b.img; }
 function bnUrl(u) { const b = u.bn; if (!b) return ''; if (!b.url) b.url = bnImg(u).toDataURL(); return b.url; }
+
+// ---------- unit type pictograms: what the unit IS, at a glance (rifle, machine gun, launcher, tank...) ----------
+// drawn in a box of x -1..1, y -0.6..0.6, muzzles and guns pointing right
+function drawTypeGlyph(c, icon, cx, cy, s, col, bg) {
+  c.save(); c.translate(cx, cy); c.scale(s, s); c.fillStyle = col; c.beginPath();
+  const R = (x, y, w, h) => c.rect(x, y, w, h), P = pts => poly(c, pts);
+  const wheels = (xs, y, r) => { c.fill(); c.beginPath(); c.fillStyle = bg; for (const x of xs) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); c.beginPath(); c.fillStyle = col; for (const x of xs) { c.moveTo(x + r * 0.45, y); c.arc(x, y, r * 0.45, 0, TAU); } };
+  switch (icon) {
+    case 'inf': // assault rifle
+      P([[-1, -0.04], [-0.62, -0.18], [-0.62, 0.08], [-1, 0.3]]); R(-0.62, -0.2, 0.76, 0.22); P([[-0.42, 0.02], [-0.3, 0.02], [-0.37, 0.38], [-0.5, 0.38]]);
+      P([[-0.05, 0.02], [0.12, 0.02], [0.22, 0.44], [0.05, 0.5]]); R(0.14, -0.19, 0.34, 0.16); R(0.14, -0.27, 0.42, 0.06); R(0.48, -0.14, 0.52, 0.07); R(0.82, -0.27, 0.05, 0.13); break;
+    case 'mg': // machine gun on its bipod
+      P([[-1, -0.1], [-0.55, -0.17], [-0.55, 0.1], [-1, 0.24]]); R(-0.55, -0.2, 0.72, 0.24); R(-0.12, -0.33, 0.28, 0.06); R(-0.22, 0.04, 0.3, 0.28);
+      R(0.17, -0.14, 0.83, 0.08); P([[0.5, -0.08], [0.56, -0.08], [0.4, 0.52], [0.33, 0.52]]); P([[0.56, -0.08], [0.62, -0.08], [0.78, 0.52], [0.71, 0.52]]); break;
+    case 'at': // RPG-style launcher with its warhead
+      P([[-1, -0.2], [-0.92, -0.12], [-0.92, 0.14], [-1, 0.22]]); R(-0.92, -0.09, 1.34, 0.18); P([[0.42, -0.17], [0.62, -0.25], [1, 0], [0.62, 0.25], [0.42, 0.17]]);
+      R(-0.38, 0.09, 0.09, 0.3); R(-0.12, 0.09, 0.09, 0.24); R(-0.3, -0.2, 0.22, 0.11); break;
+    case 'sn': // scoped marksman rifle
+      P([[-1, 0], [-0.6, -0.12], [-0.6, 0.08], [-1, 0.3]]); R(-0.6, -0.12, 0.62, 0.15); R(0, -0.08, 1, 0.055); R(-0.5, -0.36, 0.52, 0.13);
+      R(-0.42, -0.24, 0.06, 0.13); R(-0.12, -0.24, 0.06, 0.13); P([[-0.66, -0.43], [-0.5, -0.38], [-0.5, -0.21], [-0.66, -0.16]]); R(-0.32, 0.03, 0.07, 0.22); break;
+    case 'mor': // mortar tube, bipod and baseplate
+      c.save(); c.translate(-0.42, 0.4); c.rotate(-0.85); R(0, -0.1, 1.3, 0.2); c.restore();
+      P([[-0.78, 0.44], [-0.05, 0.44], [-0.15, 0.58], [-0.68, 0.58]]); P([[0.18, -0.12], [0.24, -0.12], [0.52, 0.56], [0.44, 0.56]]); P([[0.18, -0.12], [0.24, -0.12], [0.1, 0.56], [0.02, 0.56]]); break;
+    case 'tank': // tank: low hull, domed turret, long gun
+      P([[-0.96, 0.02], [0.86, 0.02], [0.96, 0.2], [0.76, 0.52], [-0.8, 0.52], [-0.98, 0.2]]); P([[-0.52, -0.3], [0.12, -0.3], [0.34, 0.02], [-0.62, 0.02]]); R(0.26, -0.2, 0.74, 0.08);
+      wheels([-0.62, -0.31, 0, 0.31, 0.6], 0.34, 0.12); break;
+    case 'td': // tank destroyer: open-topped turret, very long gun with a muzzle brake
+      P([[-0.96, 0.02], [0.86, 0.02], [0.96, 0.2], [0.76, 0.52], [-0.8, 0.52], [-0.98, 0.2]]); P([[-0.56, -0.26], [0.18, -0.26], [0.3, 0.02], [-0.62, 0.02]]); R(0.22, -0.18, 0.7, 0.07); R(0.88, -0.22, 0.12, 0.15);
+      wheels([-0.62, -0.31, 0, 0.31, 0.6], 0.34, 0.12); c.fill(); c.beginPath(); c.fillStyle = bg; R(-0.46, -0.18, 0.5, 0.12); break;
+    case 'ifv': // infantry fighting vehicle: long hull, small turret, short cannon
+      P([[-0.96, -0.06], [0.56, -0.06], [0.96, 0.2], [0.8, 0.52], [-0.9, 0.52]]); R(-0.26, -0.32, 0.42, 0.27); R(0.14, -0.24, 0.56, 0.06);
+      wheels([-0.66, -0.33, 0, 0.33, 0.62], 0.34, 0.11); break;
+    case 'rec': // wheeled scout car
+      P([[-0.96, -0.06], [0.52, -0.06], [0.96, 0.18], [0.78, 0.32], [-0.9, 0.32]]); R(-0.22, -0.3, 0.34, 0.25); R(0.1, -0.24, 0.42, 0.055);
+      wheels([-0.55, 0.45], 0.36, 0.2); break;
+    case 'aa': // truck with a triple 20mm gun in the bed
+      P([[0.42, -0.26], [0.74, -0.26], [0.96, 0.04], [0.96, 0.32], [0.42, 0.32]]); R(-0.96, 0.02, 1.34, 0.3); R(-0.56, -0.16, 0.36, 0.2);
+      for (const k of [0, 0.09, 0.18]) { c.save(); c.translate(-0.3, -0.12 + k); c.rotate(-0.55); R(0, -0.025, 0.72, 0.05); c.restore(); }
+      wheels([-0.66, -0.3, 0.66], 0.4, 0.17); break;
+    default: R(-0.5, -0.3, 1, 0.6);
+  }
+  c.fill(); c.restore();
+}
+// the same pictograms for the HTML lists (reinforcements, force builder, barracks, selection cards)
+(function injectTypeIcons() {
+  if (typeof document === 'undefined') return;
+  let css = '';
+  for (const ic of ['inf', 'mg', 'at', 'sn', 'mor', 'tank', 'td', 'ifv', 'rec', 'aa']) {
+    const cv = document.createElement('canvas'); cv.width = 88; cv.height = 56; const c = cv.getContext('2d');
+    drawTypeGlyph(c, ic, 44, 28, 40, '#78b4f5', '#1b2733');
+    css += `.ico.ico-${ic}{background:url(${cv.toDataURL()}) center/88% no-repeat,rgba(40,70,110,.35)}.ico.ico-${ic}::after,.ico.ico-${ic}::before{display:none}`;
+  }
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+})();
