@@ -212,6 +212,10 @@ const CRAFT_HELP = `
 <p>Zoom right down to a few metres off the ground to see the fighting at a man's height. Press <kbd>C</kbd> or the <b>Follow</b> button with a squad or vehicle selected and the camera follows it, trailing behind the squad leader or the hull. <kbd>Q</kbd><kbd>E</kbd> turn the view; panning drops the follow.</p>
 <h4 class="cap">Wounds</h4>
 <p>Gunshot wounds show where the round went in and bleed through the uniform, fresh red at the hole and darkening as it spreads. Heavy machine guns, autocannon and shells can take off a limb or a head. Bodies lie where they fall and the ground around them darkens.</p>
+<h4 class="cap">The men</h4>
+<p>No two soldiers look alike. Each man's face, height and build come from his own record: skin and hair colour, grey at the temples on the older reservists, a moustache or a beard or three days' stubble, glasses, a belly on the farmers, rolled sleeves. Uniforms are worn and faded differently, and the camouflage print never falls the same way on two men. Federal conscripts still mostly wear the same issue grey-olive, but caps, packs and webbing vary; Territorial Defence men wore whatever they owned.</p>
+<h4 class="cap">The valley in 1991</h4>
+<p>Every village has its sign at the roadside in both alphabets. Half the houses were never rendered: orange clay block and grey concrete, rebar left standing on the roof for the next floor, plastic sheeting where the windows should be, and a TV aerial on every other chimney. In the yards stand what people drove: Yugos, Fićas, Stojadins and saloons, a white factory minibus, and the family tractor.</p>
 <h4 class="cap">Driving and flying</h4>
 <p>Select one of your vehicles and press <kbd>V</kbd> (or <b>Take point</b>) to take the controls. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive, the mouse turns the turret, left button fires the main gun and <kbd>Space</kbd> the machine gun, right button looks through the gunner's sight (the mouse wheel zooms it), <kbd>Tab</kbd> switches weapon, <kbd>V</kbd> or <kbd>Esc</kbd> hands it back to its crew. When you have an aircraft over the field, the <b>Fly</b> button puts you in its seat: <kbd>W</kbd><kbd>S</kbd> throttle, <kbd>A</kbd><kbd>D</kbd> bank, <kbd>E</kbd> or <kbd>Space</kbd> climb, <kbd>Q</kbd> or <kbd>Shift</kbd> descend, left button fires, <kbd>G</kbd> drops bombs, fires a guided missile, lands a lift helicopter or sends the paratroopers out. Aircraft have the fuel they had on call; when it runs out the pilot heads home. Solo play only.</p>
 <h4 class="cap">The ground</h4>
@@ -253,6 +257,33 @@ const POINTMAN_HELP = `<p><b>Point Man</b> lets you take the rifle of one soldie
 <p><b>Controls.</b> The camera rides over his shoulder and your aim is the centre of the screen. PC: click the battlefield to capture the mouse, then the mouse looks and aims, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, left button fires, right button raises the sights (first person, scoped rifles zoom further), <kbd>Q</kbd><kbd>E</kbd> turn, <kbd>Shift</kbd> to sprint, <kbd>C</kbd> to crouch or go prone, <kbd>G</kbd> to throw a grenade, <kbd>F</kbd> to order the squad to follow or hold, <kbd>V</kbd> or <kbd>Esc</kbd> to step back to command. Phone: the left stick moves (push it all the way forward to sprint), drag anywhere on the right side to look, and the buttons fire, aim, crouch and throw. Aim lightly pulls onto an enemy near the crosshair.</p>
 <p><b>Under fire.</b> A round passing within a few metres of his head cracks as it goes by, before you hear the shot. The nearer it passes, the more it rattles him.</p>
 <p><b>Down the sights.</b> Raising the rifle puts his eye behind the rear sight: line the front post up in the notch and the round goes there. His arms hold the rifle, follow it through a magazine change, take the recoil and sway with his breathing and his nerve, so the sights only sit still when he does. Sprinting he carries the rifle low across his chest. Through a telescopic sight you see the reticle; the mouse wheel, <kbd>+</kbd><kbd>-</kbd> or the on-screen buttons zoom it from 4× to 24×.</p>
-<p><b>Seeing the enemy.</b> Enemies your squad has spotted carry a small red marker over them. Houses near you with soldiers inside open up so you can see the men at the windows and shoot back at them.</p>
+<p><b>Only what he sees.</b> In Point Man there are no markers, labels or score on the screen: the battle is what is in front of him. His name shows for a few seconds when you take over, and the rounds left show briefly when something changes, a reload or a magazine running low. His squad calls out what they see and hear: incoming shells, contacts and which way, a man hit, the last magazine, in their own language with the English underneath. Houses near you with soldiers inside open up so you can see the men at the windows and shoot back.</p>
 <p><b>Inside a house</b> he sees it as it is: walls to the ceiling, the windows his squad fights from, the doorway he came in by. The view goes to his own eyes indoors so the camera never ends up outside the walls. Press <kbd>Z</kbd> to play in first person everywhere.</p>
-<p><b>When he falls</b> his file opens and control passes to the next man in the squad, if anyone is left.</p>`;
+<p><b>When he falls</b> the view goes down with him, then lifts out of him and looks down at where he lies. The medical service's report is typed up beside the body: a front-and-back chart of every wound, numbered where it went in, with the exit where a round went through, the calibre and weapon, the range, which way it came from, and the one that killed him. The battle waits while you read it. Then take over the next man in the squad, or go back to command.</p>`;
+
+// ---------- the menu as a tape of autumn 1991: the camcorder clock runs, the local radio reads the news ----------
+const RADIO_NEWS = [
+  ['Vijesti u šest: kolone prelaze most kod Lipe', 'Six o\'clock news: columns are crossing the bridge at Lipa'],
+  ['Struje nema u Dobrovcu i okolnim selima od jutros', 'Dobrovac and the villages around it have had no power since this morning'],
+  ['Škole zatvorene do daljnjeg', 'Schools closed until further notice'],
+  ['Apel: dobrovoljni davaoci krvi neka se jave Domu zdravlja', 'Appeal: blood donors, please report to the health centre'],
+  ['Hljeb od ponedjeljka samo na bonove', 'Bread by ration coupon only from Monday'],
+  ['Primirje potpisano prošle sedmice se ne poštuje', 'The ceasefire signed last week is not holding'],
+  ['Red za benzin ispred pumpe u Podgradu dug dva kilometra', 'The petrol queue at the Podgrad pump is two kilometres long'],
+  ['Dinar pao još dvadeset posto', 'The dinar has fallen another twenty per cent'],
+  ['Telefonske veze s glavnim gradom prekinute', 'Telephone lines to the capital are cut'],
+  ['Traži se: crveni Fićo, registracija KV 112-48, nestao kod Brezovice', 'Missing: a red Fićo, plates KV 112-48, last seen near Brezovica'],
+  ['Javljaju se roditelji vojnika na redovnom odsluženju roka', 'Parents of conscripts serving their term are asking for news'],
+  ['Na našem programu do ponoći: narodna i zabavna muzika', 'On our programme until midnight: folk and pop music'],
+  ['Zamračenje od 20 sati. Ne palite svjetla', 'Blackout from 20:00. Keep your lights off'],
+  ['Izbjeglice iz Kosmača smještene u sportskoj dvorani', 'Refugees from Kosmač are housed in the sports hall'],
+];
+(function vhsMenu() {
+  const rt = document.getElementById('rtext'), tc = document.getElementById('vhstc'); if (!rt || !tc) return;
+  const E = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  const r = RADIO_NEWS.slice().sort(() => Math.random() - 0.5);
+  rt.innerHTML = r.map(([a, b]) => `${E(a)} <em>· ${E(b)}</em>`).join('<i>✦</i>');
+  let t = 6 * 3600 + 12 * 60 + Math.floor(Math.random() * 40);
+  const pad = n => String(n).padStart(2, '0');
+  setInterval(() => { if (document.getElementById('start').hidden) return; t++; tc.textContent = `14.10.1991 ${pad(Math.floor(t / 3600) % 24)}:${pad(Math.floor(t / 60) % 60)}:${pad(t % 60)}`; }, 1000);
+})();

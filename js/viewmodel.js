@@ -127,6 +127,7 @@ Object.assign(Renderer.prototype, {
     vm.sun.color.copy(sun.color); vm.sun.intensity = sun.intensity * (inside ? 0.18 : 0.9);
     vm.sun.position.copy(cam.position).addScaledVector(this.sunDir, 10); vm.sun.target.position.copy(cam.position); vm.sun.target.updateMatrixWorld();
     if (s.col && vm.colKey !== s.col) { vm.colKey = s.col; vm.sleeve.color.set(s.col).multiplyScalar(0.9); }
+    if (vm.skinKey !== s.id) { vm.skinKey = s.id; const L = s.p && s.p.look; if (L) vm.skin.color.setRGB(L.skin[0] * 0.95, L.skin[1] * 0.82, L.skin[2] * 0.72); else vm.skin.color.set('#c08a68'); }
     const gun = this.vmGun(s.w.type === 'mortar' ? 'm57' : s.wk); for (const k in vm.guns) vm.guns[k].g.visible = vm.guns[k] === gun;
     // state, eased
     vm.t += dt; const e = (cur, tgt, r) => cur + (tgt - cur) * Math.min(1, dt * r);

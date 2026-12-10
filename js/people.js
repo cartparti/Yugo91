@@ -9,7 +9,7 @@ const PEOPLE = {
   last: ['Ilić', 'Petrović', 'Jovanović', 'Marković', 'Kovačević', 'Babić', 'Horvat', 'Knežević', 'Vuković', 'Pavlović', 'Novak', 'Tomić', 'Lukić', 'Radić', 'Kos', 'Đurić', 'Popović', 'Šarić', 'Mitrović', 'Stanić', 'Božić', 'Matić', 'Vidović', 'Perić', 'Bašić', 'Hadžić', 'Delić', 'Mandić', 'Grgić', 'Jurić', 'Lončar', 'Filipović', 'Blažević', 'Kralj', 'Zorić', 'Milić', 'Rajković', 'Bjelić', 'Savić', 'Obradović', 'Nikolić', 'Stojanović', 'Ristić', 'Vasić', 'Kostić', 'Brkić', 'Mešić', 'Topić', 'Begić', 'Kolar', 'Vrban', 'Barić', 'Galić', 'Pejić', 'Stipić', 'Zelić', 'Dragić', 'Mrkonjić', 'Lazić', 'Čolić', 'Ćosić'],
   nick: ['Švabo', 'Brko', 'Mali', 'Doktor', 'Profa', 'Ćelo', 'Riđi', 'Gaja', 'Kum', 'Pop', 'Cigo', 'Žuti', 'Bata', 'Medo', 'Đilda', 'Tiger', 'Komšo', 'Lale', 'Zeko'],
   // the Kostrava valley and its neighbours (the map's own settlements first)
-  local: ['Dobrovac', 'Lipa', 'Ravni Do', 'Gornja Selo', 'Podgrad', 'Kosmač', 'Donji Kosmač', 'Brezovica', 'Vranje Polje', 'Stari Gaj', 'Krnjevo', 'Mala Rijeka'],
+  local: ['Dobrovac', 'Lipa', 'Ravni Do', 'Gornje Selo', 'Podgrad', 'Kosmač', 'Donji Kosmač', 'Brezovica', 'Vranje Polje', 'Stari Gaj', 'Krnjevo', 'Mala Rijeka'],
   // the rest of the (fictional) federation
   federal: ['Varnica', 'Novi Brod', 'Kraljevac', 'Belovar', 'Sava Bridge', 'Zlatar', 'Morava Dol', 'Sremac', 'Topolje', 'Jadran Port', 'Borovica', 'Petrograd na Uni', 'Stari Kotor', 'Visoki Dvor', 'Lozna', 'Kamenica', 'Drinsko', 'Nova Kovina', 'Trebinje Gornje', 'Rudnik Grad'],
   jobFNA: ['Engineering student', 'Apprentice electrician', 'Tractor mechanic', 'Factory worker at the Varnica steel mill', 'High-school graduate', 'Waiter', 'Baker\'s apprentice', 'Railway worker', 'Unemployed', 'Agronomy student', 'Lorry driver', 'Bricklayer', 'Football player (third league)', 'Tool-and-die maker', 'Philosophy student', 'Shop assistant', 'Miner', 'Printer\'s apprentice'],
@@ -62,8 +62,8 @@ function makeProfile(s, seed) {
     ? `${first} grew up in ${born}${job.startsWith('Retired') || job.startsWith('Former') ? '' : ` and worked as ${/^[AEIOU]/.test(job) ? 'an' : 'a'} ${job.toLowerCase()}`} before the war reached the valley. ${he[0].toUpperCase() + he.slice(1)} joined the Territorial Defence when the federal columns crossed the river, and carries ${item}.`
     : `${first} was ${/^[AEIOU]/.test(job) ? 'an' : 'a'} ${job.toLowerCase()} in ${born} before ${leader ? 'making the army a career' : 'being called up for national service'}. ${he[0].toUpperCase() + he.slice(1)} expected to spend ${his} service in a barracks${leader ? ' training recruits' : ''}, not in a burning valley. ${he[0].toUpperCase() + he.slice(1)} carries ${item}.`;
   const look = {
-    skin: [[0.86, 0.68, 0.55], [0.8, 0.6, 0.47], [0.74, 0.55, 0.42], [0.68, 0.5, 0.38]][Math.floor(r() * 4)],
-    hair: [[0.1, 0.07, 0.05], [0.18, 0.12, 0.07], [0.28, 0.19, 0.11], [0.42, 0.3, 0.17], [0.15, 0.13, 0.12]][Math.floor(r() * 5)],
+    skin: (t => [lerp(0.9, 0.64, t), lerp(0.72, 0.47, t), lerp(0.6, 0.35, t)])(r()),
+    hair: (t => t < 0.3 ? [0.08, 0.06, 0.045] : t < 0.55 ? [0.16, 0.11, 0.065] : t < 0.75 ? [0.27, 0.18, 0.1] : t < 0.86 ? [0.42, 0.3, 0.17] : t < 0.93 ? [0.62, 0.5, 0.3] : t < 0.97 ? [0.45, 0.2, 0.09] : [0.15, 0.13, 0.12])(r()),
     grey: age > 38 ? Math.min(1, (age - 38) / 20) : 0,
     beard: female ? 0 : kto ? (r() < 0.45 ? 2 : r() < 0.5 ? 1 : 0) : (r() < 0.25 ? 1 : 0), // 0 none, 1 stubble, 2 beard
     moustache: !female && r() < (age > 28 ? 0.45 : 0.12),

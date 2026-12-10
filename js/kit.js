@@ -39,7 +39,7 @@ const AT_MODEL = { zolja: 'zolja', rpg7: 'rpg7', osa: 'osa' };
 
 // how each side dresses when left to the quartermaster (weights)
 const KIT_POOLS = {
-  FNA: { camo: { m77: 1 }, head: { m59: 0.88, titovka: 0.12 }, gear: { m70: 1 }, pack: { m77: 0.75, bag: 0.25 }, helm: ['#56583c', '#525438', '#5a5c40'], rifle: { m70ab2: 1 } },
+  FNA: { camo: { m77: 0.9, m89: 0.1 }, head: { m59: 0.72, titovka: 0.16, bare: 0.08, knit: 0.04 }, gear: { m70: 0.86, belt: 0.14 }, pack: { m77: 0.6, bag: 0.28, none: 0.12 }, helm: ['#56583c', '#525438', '#5a5c40'], rifle: { m70ab2: 1 } },
   KTO: { camo: { m81: 0.3, m77: 0.22, civvy: 0.18, police: 0.1, flecktarn: 0.1, tiger: 0.05, black: 0.05 }, head: { bare: 0.32, m59: 0.16, knit: 0.14, m1: 0.1, bandana: 0.1, beret: 0.12, titovka: 0.06 },
     gear: { chest: 0.4, belt: 0.24, m70: 0.2, none: 0.16 }, pack: { none: 0.55, bag: 0.3, m77: 0.15 }, helm: ['#4c5035', '#3f4330', '#585a42'], rifle: { m70b1: 0.45, m70ab2: 0.3, akm: 0.25 } },
 };
@@ -74,8 +74,20 @@ function makeKit(faction, prefs, s) {
   let model = WEAPON_MODEL[s.wk] || 'm70ab2';
   if (s.wk === 'm70') model = pr.rifle && pr.rifle !== 'mixed' ? pr.rifle : wpick(P.rifle, r);
   const hair = s.p && s.p.look ? s.p.look.hair : [0.18, 0.13, 0.09];
+  const lk = lookKey(s, r, camo);
   return { camo, head, gear, pack, col, helm, model, at: s.atKey ? AT_MODEL[s.atKey] : null,
-    k: [C.id, HEADGEAR[head].id, GEAR[gear].id, PACKS[pack].id], hair };
+    k: [C.id, HEADGEAR[head].id, GEAR[gear].id, PACKS[pack].id, ...lk.k], hair, hs: lk.hs, sleeves: lk.sleeves };
+}
+// the man himself, for the shader: skin and hair packed as 5-bit rgb, face bits, build; and his height as a scale
+function pk5(c) { return 1 + Math.round(clamp(c[0], 0, 1) * 31) * 1024 + Math.round(clamp(c[1], 0, 1) * 31) * 32 + Math.round(clamp(c[2], 0, 1) * 31); }
+function lookKey(s, r, camo) {
+  const p = s.p, L = p && p.look; if (!L) return { k: [0, 0, 0, 0], hs: 1, sleeves: false };
+  const sk = L.skin.map(v => v * (0.94 + r() * 0.12));
+  const hair = L.hair.map(v => lerp(v, 0.6, L.grey || 0));
+  const sleeves = camo !== 'civvy' && r() < (s.squad && s.squad.faction === 'KTO' ? 0.2 : 0.1);
+  const face = (L.moustache ? 1 : 0) | (L.beard === 1 ? 2 : 0) | (L.beard === 2 ? 4 : 0) | (L.glasses ? 8 : 0) | (sleeves ? 16 : 0);
+  const bmi = p.weight / (p.height / 100) ** 2, build = clamp(0.93 + (bmi - 21) * 0.03, 0.92, 1.12);
+  return { k: [pk5(sk), pk5(hair), face, build], hs: clamp(p.height / 178, 0.9, 1.1), sleeves };
 }
 function kitLines(s) {
   const k = s.kit; if (!k) return [];

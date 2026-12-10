@@ -358,7 +358,7 @@ Object.assign(Renderer.prototype, {
     }
     if (u.hidden) { for (const ch of u.hidden) ch.visible = true; u.hidden = null; }
     if (u.inside) u.inside.visible = false; if (u.insideFull) u.insideFull.visible = false; if (u.upper) u.upper.visible = false; if (this.floors) this.floors.delete(id); u.mode = undefined; u.winMode = undefined;
-    if (u.roof) u.roof.visible = vis; if (u.chim) u.chim.visible = vis;
+    if (u.roof) u.roof.visible = vis; if (u.chim) u.chim.visible = vis; if (u.rebar) u.rebar.visible = vis;
   },
   // ground height for a man: the floorboards when he is inside an opened-up house
   standAt(x, y) {
@@ -545,7 +545,7 @@ Object.assign(Renderer.prototype, {
       if (sq.team !== pt && !g.seenS(s, pt)) continue;
       if (this.fpv && (s.pm ? this.fpv.self === false : sq.team === pt && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 1.6)) continue; // his own eyes, or a mate standing in the lens
       let st = this.anim.get(s.id);
-      if (!st) { st = { ph: Math.random() * 6, mv: 0, rn: 0, aim: 0, cr: 0, pr: 0, rc: 0, face: s.face, seed: Math.random(), sc: 0.94 + Math.random() * 0.12, col: new THREE.Color(s.col), helm: s.helmet ? new THREE.Color(s.helmet) : this.hairCol, lf: 0, ...kitDraw(s.kit) }; this.anim.set(s.id, st); }
+      if (!st) { st = { ph: Math.random() * 6, mv: 0, rn: 0, aim: 0, cr: 0, pr: 0, rc: 0, face: s.face, seed: Math.random(), sc: s.kit && s.kit.hs ? s.kit.hs : 0.94 + Math.random() * 0.12, col: new THREE.Color(s.col), helm: s.helmet ? new THREE.Color(s.helmet) : this.hairCol, lf: 0, ...kitDraw(s.kit) }; this.anim.set(s.id, st); }
       seenIds.add(s.id);
       // each man's own pose, pace and stride, decided by his own head (see Squad.updateSoldier)
       const pose = s.pose || 'stand', run = s.moving && s.run && pose !== 'prone', crawl = s.moving && pose === 'prone', k = Math.min(1, dt * 7);
@@ -563,7 +563,8 @@ Object.assign(Renderer.prototype, {
       A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 + (s.hp < 100 ? woundCode(s.p) : 0) : 0;
       const sc = SC * st.sc, wt = s.w.type;
       cw.push('body', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
-      if (sq.team === pt && this.xrayOn !== false && !(this.fpv && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 12)) cw.pushX(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      if (this.fpv && this.fpv.solo) { /* his own eyes only: no silhouettes through walls */ }
+      else if (sq.team === pt && this.xrayOn !== false && !(this.fpv && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 12)) cw.pushX(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       else if (sq.team !== pt && this.xrayOn !== false && cw.pushXE) cw.pushXE(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       cw.push(st.gun, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (s.at && st.atk) cw.push(st.atk, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);

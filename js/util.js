@@ -51,3 +51,19 @@ class Heap {
   }
   get size() { return this.a.length; }
 }
+
+// merge simple geometries (position, normal, uv) into one non-indexed geometry: one draw call for small props
+function mergeSimple(geos) {
+  const L = geos.map(g => g.index ? g.toNonIndexed() : g), n = L.reduce((a, g) => a + g.attributes.position.count, 0);
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2); let o = 0;
+  for (const g of L) { const c = g.attributes.position.count; P.set(g.attributes.position.array, o * 3); if (g.attributes.normal) N.set(g.attributes.normal.array, o * 3); if (g.attributes.uv) U.set(g.attributes.uv.array, o * 2); o += c; }
+  const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.BufferAttribute(P, 3)); m.setAttribute('normal', new THREE.BufferAttribute(N, 3)); m.setAttribute('uv', new THREE.BufferAttribute(U, 2)); return m;
+}
+
+// Serbo-Croatian Latin to Serbian Cyrillic, as both alphabets stood on every road sign of the federation
+function toCyr(t) {
+  const D = { 'Dž': 'Џ', 'DŽ': 'Џ', 'dž': 'џ', 'Lj': 'Љ', 'LJ': 'Љ', 'lj': 'љ', 'Nj': 'Њ', 'NJ': 'Њ', 'nj': 'њ' };
+  const M = { A: 'А', B: 'Б', V: 'В', G: 'Г', D: 'Д', Đ: 'Ђ', E: 'Е', Ž: 'Ж', Z: 'З', I: 'И', J: 'Ј', K: 'К', L: 'Л', M: 'М', N: 'Н', O: 'О', P: 'П', R: 'Р', S: 'С', T: 'Т', Ć: 'Ћ', U: 'У', F: 'Ф', H: 'Х', C: 'Ц', Č: 'Ч', Š: 'Ш' };
+  let o = ''; for (let i = 0; i < t.length; i++) { const two = t.slice(i, i + 2); if (D[two]) { o += D[two]; i++; continue; } const ch = t[i], up = ch.toUpperCase(), m = M[up]; o += m ? (ch === up ? m : m.toLowerCase()) : ch; }
+  return o;
+}

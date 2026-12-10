@@ -81,6 +81,7 @@ class Renderer {
     this.buildBuildings();
     this.buildBridges();
     this.buildFlags();
+    this.buildSigns();
     this.buildProps();
     this.buildLights();
     this.buildFx();
@@ -279,9 +280,14 @@ class Renderer {
     const key = kind + storeys; this.wallTexCache = this.wallTexCache || {};
     if (this.wallTexCache[key]) return this.wallTexCache[key];
     const t = canvasTex(256, 128 * storeys, (c, w, h) => {
-      const base = { cream: '#d9cfb3', white: '#e2ded2', yellow: '#d8c48f', pink: '#d4b2a0', brick: '#a6553a', wood: '#6b5641', church: '#ebe6da' }[kind];
+      const base = { cream: '#d9cfb3', white: '#e2ded2', yellow: '#d8c48f', pink: '#d4b2a0', brick: '#a6553a', wood: '#6b5641', church: '#ebe6da', raw: '#9c968a' }[kind];
       c.fillStyle = base; c.fillRect(0, 0, w, h);
-      if (kind === 'brick') { for (let y = 0; y < h; y += 6) for (let x = (y / 6 % 2) * 7; x < w; x += 14) { c.fillStyle = `hsl(${12 + Math.random() * 8},${45 + Math.random() * 15}%,${34 + Math.random() * 12}%)`; c.fillRect(x, y, 13, 5); } }
+      if (kind === 'raw') { // never rendered: orange hollow clay block in grey mortar, a concrete ring beam at every floor
+        for (let y = 0; y < h; y += 11) for (let x = (y / 11 % 2) * 9 - 9; x < w; x += 18) { c.fillStyle = `hsl(${20 + Math.random() * 8},${58 + Math.random() * 14}%,${45 + Math.random() * 9}%)`; c.fillRect(x + 1, y + 1, 16, 9); c.fillStyle = 'rgba(80,40,20,.25)'; c.fillRect(x + 4, y + 3, 3, 5); c.fillRect(x + 11, y + 3, 3, 5); }
+        for (let s2 = 0; s2 <= storeys; s2++) { const yb = h - s2 * 128; c.fillStyle = '#8f8b82'; c.fillRect(0, yb - 9, w, 9); c.fillStyle = 'rgba(0,0,0,.12)'; c.fillRect(0, yb - 2, w, 2); }
+        c.fillStyle = '#8f8b82'; c.fillRect(0, 0, 9, h); c.fillRect(w - 9, 0, 9, h);
+      }
+      else if (kind === 'brick') { for (let y = 0; y < h; y += 6) for (let x = (y / 6 % 2) * 7; x < w; x += 14) { c.fillStyle = `hsl(${12 + Math.random() * 8},${45 + Math.random() * 15}%,${34 + Math.random() * 12}%)`; c.fillRect(x, y, 13, 5); } }
       else if (kind === 'wood') { for (let x = 0; x < w; x += 9) { c.fillStyle = `hsl(28,${20 + Math.random() * 10}%,${22 + Math.random() * 12}%)`; c.fillRect(x, 0, 8, h); } }
       else { for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '70,60,40' : '255,250,240'},${Math.random() * 0.07})`; c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 10, 2 + Math.random() * 10); } const g = c.createLinearGradient(0, h - 26, 0, h); g.addColorStop(0, 'rgba(60,50,35,0)'); g.addColorStop(1, 'rgba(60,50,35,.35)'); c.fillStyle = g; c.fillRect(0, h - 26, w, 26); }
       if (kind === 'wood') { c.fillStyle = '#2b2219'; c.fillRect(w * 0.35, h - 90, w * 0.3, 90); return; }
@@ -294,7 +300,8 @@ class Renderer {
           c.fillStyle = kind === 'church' ? '#3a4048' : '#28303a'; c.fillRect(x, y, 38, kind === 'church' ? 70 : 50);
           c.fillStyle = 'rgba(180,200,215,.25)'; c.fillRect(x + 2, y + 2, 15, 20);
           c.fillStyle = '#e8e2d4'; c.fillRect(x + 18, y, 2, 50); c.fillRect(x, y + 24, 38, 2);
-          if (kind !== 'church' && Math.random() < 0.6) { c.fillStyle = Math.random() < 0.5 ? '#5a4632' : '#4f5a3e'; c.fillRect(x - 12, y, 10, 50); c.fillRect(x + 40, y, 10, 50); }
+          if (kind === 'raw' && s === storeys - 1 && storeys > 1 && Math.random() < 0.5) { c.fillStyle = 'rgba(200,210,215,.55)'; c.fillRect(x, y, 38, 50); c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(x + 4, y + 6, 26, 3); } // plastic sheeting over an empty frame
+          if (kind !== 'church' && kind !== 'raw' && Math.random() < 0.6) { c.fillStyle = Math.random() < 0.5 ? '#5a4632' : '#4f5a3e'; c.fillRect(x - 12, y, 10, 50); c.fillRect(x + 40, y, 10, 50); }
         }
       }
     });
@@ -347,14 +354,14 @@ class Renderer {
     let kind, storeys, roofK;
     if (b.kind === 'church') { kind = 'church'; storeys = 2; roofK = 'slate'; }
     else if (b.kind === 'barn') { kind = 'wood'; storeys = 1; roofK = 'tin'; }
-    else { const k = r(); kind = k < 0.28 ? 'cream' : k < 0.48 ? 'white' : k < 0.62 ? 'yellow' : k < 0.7 ? 'pink' : 'brick'; storeys = w * d > 110 || r() < 0.45 ? 2 : 1; roofK = 'tile'; }
+    else { const k = r(); kind = k < 0.24 ? 'cream' : k < 0.4 ? 'white' : k < 0.52 ? 'yellow' : k < 0.58 ? 'pink' : k < 0.76 ? 'brick' : 'raw'; storeys = w * d > 110 || r() < 0.45 ? 2 : 1; roofK = 'tile'; }
     const wallH = storeys * (b.kind === 'barn' ? 4.4 : 2.9);
     const wallMat = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind, storeys), roughness: 0.95 }));
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d), wallMat);
     body.position.set(cx, gy + wallH / 2, cz);
     { const pl = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, drop, d + 0.12), this.plinthMat || (this.plinthMat = this.injectFog(new THREE.MeshStandardMaterial({ color: '#5e584e', roughness: 1 }))));
       pl.position.set(cx, gy + 0.25 - drop / 2, cz); pl.receiveShadow = true; grp.add(pl); }
-    const plain = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind === 'brick' ? 'brick' : kind, 1), roughness: 0.95 }));
+    const plain = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind === 'brick' || kind === 'raw' ? kind : kind, 1), roughness: 0.95 }));
     body.castShadow = body.receiveShadow = true; grp.add(body);
     const roofMat = this.injectFog(new THREE.MeshStandardMaterial({ map: this.roofTexture(roofK), roughness: 0.85 }));
     const along = w >= d, L = along ? w : d, Wd = along ? d : w;
@@ -363,9 +370,19 @@ class Renderer {
     roof.position.set(cx, gy + wallH, cz); if (!along) roof.rotation.y = Math.PI / 2;
     roof.castShadow = roof.receiveShadow = true; grp.add(roof);
     const ud = { x0, z0, w, d, gy, wallH, hr, L, Wd, kind, storeys, roofK, body, roof };
+    if (kind === 'raw') { // rebar left standing at the corners for the next floor, one day
+      const parts = []; for (const [px, pz] of [[x0 + 0.15, z0 + 0.15], [x0 + w - 0.15, z0 + 0.15], [x0 + 0.15, z0 + d - 0.15], [x0 + w - 0.15, z0 + d - 0.15]]) for (let k = 0; k < 4; k++) {
+        const hh = 0.9 + r() * 0.7, gq = new THREE.CylinderGeometry(0.014, 0.014, hh, 4); gq.rotateZ((r() - 0.5) * 0.25); gq.rotateX((r() - 0.5) * 0.25); gq.translate(px + (k % 2) * 0.12 - 0.06, gy + wallH + hh / 2 - 0.1, pz + (k >> 1) * 0.12 - 0.06); parts.push(gq); }
+      const rb = new THREE.Mesh(mergeSimple(parts), this.rebarMat || (this.rebarMat = this.injectFog(new THREE.MeshStandardMaterial({ color: '#5a3a26', roughness: 0.8, metalness: 0.4 })))); grp.add(rb); ud.rebar = rb;
+    }
     if (b.kind === 'house' && r() < 0.8) {
-      const ch = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.6, 0.6), plain); const off = (r() - 0.5) * L * 0.5;
-      ch.position.set(cx + (along ? off : 0.3), gy + wallH + hr * 0.75, cz + (along ? 0.3 : off)); ch.castShadow = true; grp.add(ch); ud.chim = ch;
+      const off = (r() - 0.5) * L * 0.5, chg = [new THREE.BoxGeometry(0.6, 1.6, 0.6)];
+      if (r() < 0.6) { // a TV aerial lashed to the chimney, pointed at the transmitter on the hill
+        const mast = new THREE.CylinderGeometry(0.02, 0.02, 2.2, 4); mast.translate(0.2, 1.8, 0.2); chg.push(mast); const ya = r() * Math.PI;
+        for (let k = 0; k < 4; k++) { const bar = new THREE.BoxGeometry(0.03, 0.03, 0.9 - k * 0.15); bar.rotateY(ya); bar.translate(0.2, 2.1 + k * 0.2 - 0.4 * (k > 2), 0.2); chg.push(bar); }
+      }
+      const ch = new THREE.Mesh(chg.length > 1 ? mergeSimple(chg) : chg[0], plain);
+      ch.position.set(cx + (along ? off : 0.3), gy + wallH + hr * 0.75, cz + (along ? 0.3 : off)); ch.userData.chimH = 1.6; ch.castShadow = true; grp.add(ch); ud.chim = ch;
       if (r() < 0.55) this.chimneys.push({ x: ch.position.x, y: ch.position.z, z: ch.position.y + 0.9, b: b.id });
     }
     if (b.kind === 'church') {
@@ -415,6 +432,22 @@ class Renderer {
       const bo = { x, y, a, deck, rails: [] }; (this.bridgeObjs = this.bridgeObjs || []).push(bo);
       for (const s of [-1, 1]) { const rl = new THREE.Mesh(new THREE.BoxGeometry(L, 0.7, 0.18), rail); rl.position.set(x - Math.sin(a) * s * rd.w * 0.66, h + 0.35, y + Math.cos(a) * s * rd.w * 0.66); rl.rotation.y = -a; rl.castShadow = true; this.scene.add(rl); bo.rails.push(rl); }
       for (const s of [-0.25, 0.25]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, 6, rd.w * 1.4), mat); p.position.set(x + Math.cos(a) * L * s, h - 3.5, y + Math.sin(a) * L * s); p.rotation.y = -a; this.scene.add(p); }
+    }
+  }
+  // the white village sign at the edge of every village, the name in both alphabets
+  buildSigns() {
+    const m = this.m, post = this.injectFog(new THREE.MeshStandardMaterial({ color: '#6b6e70', roughness: 0.5, metalness: 0.5 }));
+    for (const f of m.flags) { if (f.hill || !f.name) continue;
+      let best = null, bd = 1e9; for (const rd of m.roads) for (const [x, y] of rd.pts) { const d = Math.hypot(x - f.x, y - f.y); if (d > 38 && d < 110 && d < bd) { bd = d; best = [x, y, rd.w || 6]; } }
+      if (!best) continue;
+      const [x, y, rw] = best, a = Math.atan2(y - f.y, x - f.x), sx = x + Math.cos(a + Math.PI / 2) * (rw * 0.7 + 1.2), sy = y + Math.sin(a + Math.PI / 2) * (rw * 0.7 + 1.2), h = this.hAt(sx, sy);
+      const tex = canvasTex(256, 128, (c, w, hh) => { c.fillStyle = '#f1efe6'; c.fillRect(0, 0, w, hh); c.strokeStyle = '#1b1b1b'; c.lineWidth = 6; c.strokeRect(9, 9, w - 18, hh - 18);
+        c.fillStyle = '#1b1b1b'; c.textAlign = 'center'; c.textBaseline = 'middle'; const nm = f.name.toUpperCase(); let fs = 40; c.font = `700 ${fs}px "Barlow", sans-serif`; while (c.measureText(nm).width > w - 40 && fs > 18) { fs -= 2; c.font = `700 ${fs}px "Barlow", sans-serif`; }
+        c.fillText(nm, w / 2, hh * 0.36); c.font = `700 ${Math.round(fs * 0.9)}px "Barlow", sans-serif`; c.fillText(toCyr(nm), w / 2, hh * 0.7);
+        for (let i = 0; i < 60; i++) { c.fillStyle = `rgba(110,80,40,${Math.random() * 0.08})`; c.fillRect(Math.random() * w, Math.random() * hh, 3 + Math.random() * 12, 2 + Math.random() * 6); } });
+      const g = new THREE.Group(), board = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), this.injectFog(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, side: THREE.DoubleSide })));
+      board.position.y = 2.05; g.add(board); for (const px of [-0.6, 0.6]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.4, 6), post); p.position.set(px, 1.2, -0.02); g.add(p); }
+      g.position.set(sx, h, sy); g.rotation.y = -a - Math.PI / 2 + Math.PI; g.traverse(o => { o.castShadow = true; }); this.scene.add(g);
     }
   }
   buildFlags() {
@@ -578,6 +611,7 @@ class Renderer {
     const g = this.g, ctx = this.octx, W = this.cv.clientWidth, H = this.cv.clientHeight, pt = g.playerTeam;
     ctx.setTransform(this.odpr, 0, 0, this.odpr, 0, 0); ctx.clearRect(0, 0, W, H);
     const on = (s) => s[0] > -50 && s[0] < W + 50 && s[1] > -50 && s[1] < H + 50 && s[2] < 1;
+    if (this.fpv && this.fpv.solo) return; // being the soldier: nothing on the world he couldn't see for himself
     // eye level: a small red mark over every enemy your side has spotted, so a man in a hedge at 200 m is not lost
     if (this.fpv && !(ui.pm && ui.pm.scopedNow)) {
       ctx.fillStyle = 'rgba(235,70,55,.9)'; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1;

@@ -3,7 +3,7 @@
 // Shelling a village with people in it costs command points, nerve and your conduct score; taking it intact is worth more.
 const CIV_COATS = ['#7a6a52', '#4a5e7a', '#9a8a6a', '#5a5a60', '#9a4a3a', '#6a7a4a', '#b0a080', '#585870', '#8e3f35', '#7a7268', '#a8a49a', '#3e5a78'];
 const CIV_HAIR = ['#2a1d14', '#3a2a1c', '#8a8580', '#c8c4bc', '#1a1410', '#5a4028'];
-const CIV_CARS = ['#c8c0a8', '#8a2a22', '#2a4a7a', '#d8d4c8', '#4a6a3a', '#b8902a', '#6a6a6a'];
+const CIV_CARS = ['#c8c0a8', '#8a2a22', '#2a4a7a', '#d8d4c8', '#4a6a3a', '#b8902a', '#6a6a6a', '#c4682a', '#7ea4b8', '#5a1e22', '#e6e0cc'];
 const CIV_PENALTY = 18;
 
 class Civilians {

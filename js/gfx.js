@@ -186,22 +186,36 @@ uniform float uTime;
 #endif
 attribute float bone; attribute float part; attribute float vk; attribute vec4 aK;
 attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; attribute vec3 aCol; attribute vec3 aHelm;
+// aK.x: kit ids packed (camo + 16 head + 256 gear + 4096 pack). The man himself: aK.y skin and aK.z hair as packed 5-bit rgb (+1; 0 = generic),
+// floor(aK.w) face bits (1 moustache, 2 stubble, 4 beard, 8 glasses, 16 sleeves rolled), fract(aK.w) build
+#define KCAMO mod(aK.x, 16.)
+#define KHEAD mod(floor(aK.x/16. + 0.001), 16.)
+#define KGEAR mod(floor(aK.x/256. + 0.001), 16.)
+#define KPACK floor(aK.x/4096. + 0.001)
+vec3 unpk_(float v){ v -= 1.; return pow(vec3(floor(v/1024. + 0.001), floor(mod(v, 1024.)/32. + 0.001), mod(v, 32.))/31., vec3(2.2)); } // stored as sRGB
+float fbit_(float b){ return mod(floor(floor(aK.w)/b + 0.001), 2.); }
 varying vec3 vPC; varying vec4 vCm; varying vec3 vPP;
 float gStump_ = 0.;
 mat3 rZ(float a){ float c = cos(a), s = sin(a); return mat3(c, s, 0., -s, c, 0., 0., 0., 1.); }
 mat3 rX(float a){ float c = cos(a), s = sin(a); return mat3(1., 0., 0., 0., c, s, 0., -s, c); }
 bool kitShows_() {
   if (vk < 0.5) return true;
-  float hd = aK.y;
+  float hd = KHEAD;
   if (vk < 16.5) return abs(vk - 10. - hd) < 0.1;
   if (vk < 17.5) return hd > 1.5 && hd < 6.5 && abs(hd - 5.) > 0.1;
-  if (vk < 29.5) return abs(vk - 20. - aK.z) < 0.1;
-  return abs(vk - 30. - aK.w) < 0.1;
+  if (vk < 18.5) return fbit_(1.) > 0.5;
+  if (vk < 19.5) return fbit_(4.) > 0.5;
+  if (vk > 39.5) return fbit_(8.) > 0.5;
+  if (vk < 29.5) return abs(vk - 20. - KGEAR) < 0.1;
+  return abs(vk - 30. - KPACK) < 0.1;
 }
 void soldierXf(inout vec3 p, inout vec3 n) {
   if (!kitShows_()) { p = vec3(0.); return; }
   float ph = aA.x, mv = aA.y, rn = aA.z, aim = aA.w, cr = aB.x, pr = aB.y, de = aB.z, rc = aB.w;
   float idle = uTime*1.6 + aC.y*6.283;
+  // his build: broad or narrow shoulders, a belly on the older reservists
+  float bw = fract(aK.w) > 0.01 ? 0.8 + fract(aK.w)*0.5 : 1.;
+  if ((bone == 0.0 || bone == 1.0) && p.y < 1.45) { p.z *= bw; if (p.x > 0. && p.y > 0.9 && p.y < 1.3) p.x *= 1. + (bw - 1.)*1.6; }
   // gore: aC.w = mask bits + blood fraction. bits 1 L shin, 2 L leg, 4 R shin, 8 R leg, 16 head
   float gm = floor(aC.w + 0.001); gStump_ = 0.; gm -= 128.*floor(gm/128.); gm -= 64.*step(64., gm); gm -= 32.*step(32., gm);
   float mH = step(16., gm); gm -= 16.*mH; float mRL = step(8., gm); gm -= 8.*mRL; float mRS = step(4., gm); gm -= 4.*mRS; float mLL = step(2., gm); gm -= 2.*mLL; float mLS = step(1., gm);
@@ -245,22 +259,27 @@ void soldierXf(inout vec3 p, inout vec3 n) {
   if (de > 0.001) { float e = min(1., de*de*1.1); float a = e*1.5708*aC.x; mat3 r = rZ(a); p = r*p; n = r*n; p.y += 0.16*e; }
   p *= aC.z;
 }
-vec3 hairCol_() { return vec3(0.07, 0.05, 0.035)*(0.7 + aC.y*0.9); }
+vec3 hairCol_() { return aK.z > 0.5 ? unpk_(aK.z)*1.5 : vec3(0.07, 0.05, 0.035)*(0.7 + aC.y*0.9); }
 vec3 partColor() {
-  float cid = aK.x; bool civ = cid > 7.5;
+  float cid = KCAMO; bool civ = cid > 7.5;
   vec3 c = aCol*0.82; float camo = 0., shade = 1.;
+  if (part == 0.0 && (bone == 2.0 || bone < -0.5) && fbit_(16.) > 0.5 && (position.z < 0. ? position.x > 0.17 : position.x > 0.29)) { vCm = vec4(0., 1., 0., aC.y); return (aK.y > 0.5 ? unpk_(aK.y)*0.62 : vec3(0.5, 0.3, 0.2))*(1. - aB.z*0.25); }
   if (part == 0.0 || part == 7.0) {
-    if (civ) { c = position.y < 0.99 ? vec3(0.06, 0.085, 0.15)*(0.9 + aC.y*0.25) : aCol*0.8; if (part == 7.0) c *= 0.8; }
-    else { camo = cid; shade = part == 7.0 ? 0.72 : 1.0; }
+    if (civ) { float tr = fract(aC.y*5.17); vec3 legs = tr < 0.5 ? vec3(0.06, 0.085, 0.15)*(0.9 + aC.y*0.4) : tr < 0.68 ? vec3(0.03, 0.03, 0.035) : tr < 0.84 ? vec3(0.11, 0.1, 0.08) : vec3(0.07, 0.075, 0.06);
+      c = position.y < 0.99 ? legs : aCol*0.8; if (part == 7.0) c *= 0.8; }
+    else { camo = cid; shade = (part == 7.0 ? 0.72 : 1.0)*(0.86 + 0.26*fract(aC.y*7.31)); }
   }
-  else if (part == 1.0) c = vec3(0.50, 0.30, 0.20)*(0.85 + aC.y*0.3);
+  else if (part == 1.0) {
+    c = aK.y > 0.5 ? unpk_(aK.y)*0.62 : vec3(0.50, 0.30, 0.20)*(0.85 + aC.y*0.3);
+    if (fbit_(2.) > 0.5 && position.y < 1.575 && position.y > 1.5 && position.x > 0.04) c *= 0.62; // three days of stubble
+  }
   else if (part == 2.0) c = aHelm;
   else if (part == 3.0) c = vec3(0.105, 0.105, 0.062)*(0.9 + aC.y*0.2);
   else if (part == 4.0) c = vec3(0.018, 0.018, 0.02);
   else if (part == 5.0) c = vec3(0.16, 0.07, 0.025);
   else if (part == 6.0) c = vec3(0.022, 0.018, 0.014);
   else if (part == 8.0) c = vec3(0.55, 0.03, 0.02);
-  else if (part == 9.0) c = aK.y > 5.5 ? aHelm : hairCol_();
+  else if (part == 9.0) c = (KHEAD > 5.5 && aK.z < 0.5) ? aHelm : hairCol_();
   else if (part == 10.0) c = vec3(0.1, 0.065, 0.038);
   float bl = fract(aC.w), bm = 0., wk = 0.;
   if (bl > 0.01 && (part == 0.0 || part == 1.0 || part == 3.0 || part == 7.0)) {
@@ -378,6 +397,10 @@ function soldierBodyGeo() {
   add(new THREE.SphereGeometry(0.109, sg(12), sg(7), 0, TAU, 0, Math.PI * 0.55).scale(1, 1.1, 0.96).translate(0.012, 1.595, 0), 1, 2, 2, 15); // knit cap
   add(new THREE.CylinderGeometry(0.112, 0.112, 0.036, sg(12), 1, true).translate(0.012, 1.6, 0), 1, 2, 2, 15);
   add(new THREE.SphereGeometry(0.105, sg(12), sg(6), 0, TAU, 0, Math.PI * 0.47).scale(1, 1.09, 0.96).translate(0.0, 1.596, 0), 1, 9, 2, 17); // hair
+  add(rbox(0.022, 0.017, 0.07, 0.11, 1.548, 0, 0.008), 1, 9, 2, 18);                                                                        // moustache
+  add(new THREE.SphereGeometry(0.1, sg(12), sg(6), Math.PI * 0.62, Math.PI * 0.76, Math.PI * 0.56, Math.PI * 0.36).scale(1.08, 1.16, 1.0).translate(0.016, 1.585, 0), 1, 9, 2, 19); // beard
+  for (const s of [1, -1]) add(rbox(0.008, 0.026, 0.034, 0.114, 1.6, 0.038 * s, 0.006), 1, 4, 2, 40);                                       // spectacles
+  add(rbox(0.008, 0.006, 0.02, 0.116, 1.604, 0, 0.002), 1, 4, 2, 40);
   // load-bearing gear
   add(rbox(0.255, 0.056, 0.375, 0, 0.99, 0, 0.022), 1, 10, 0, 20);                                       // M70: leather belt
   add(rbox(0.024, 0.03, 0.06, 0.13, 0.99, 0, 0.006), 1, 4, 0, 20);
@@ -552,7 +575,8 @@ class SoldierCrowd {
     this.attrs(m, i, A, B, C, col, helm, K);
   }
   attrs(m, i, A, B, C, col, helm, K) {
-    const a = m.A; a.aA.array.set(A, i * 4); a.aB.array.set(B, i * 4); a.aC.array.set(C, i * 4); a.aK.array.set(K || this.K0, i * 4);
+    const a = m.A, k = K || this.K0; a.aA.array.set(A, i * 4); a.aB.array.set(B, i * 4); a.aC.array.set(C, i * 4);
+    const KA = a.aK.array; KA[i * 4] = k[0] + k[1] * 16 + k[2] * 256 + k[3] * 4096; KA[i * 4 + 1] = k[4] || 0; KA[i * 4 + 2] = k[5] || 0; KA[i * 4 + 3] = (k[6] || 0) + (k[7] ? (k[7] - 0.8) / 0.5 : 0);
     a.aCol.array[i * 3] = col.r; a.aCol.array[i * 3 + 1] = col.g; a.aCol.array[i * 3 + 2] = col.b;
     a.aHelm.array[i * 3] = helm.r; a.aHelm.array[i * 3 + 1] = helm.g; a.aHelm.array[i * 3 + 2] = helm.b;
   }

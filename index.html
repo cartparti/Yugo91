@@ -15,7 +15,7 @@
 <title>Fault Line '91</title>
 <meta name="claude:search" content="A 3D real-time tactical strategy game set in a fictional Balkan civil war in autumn 1991, played in the browser from a near-isometric camera with low warm sunlight and long shadows. You command squads of individual soldiers, tanks, IFVs, mortars and off-map artillery to capture villages, bridges and a hill along a river valley, using cover, line of sight, suppression and armour facing. Squad-level wargame in the spirit of Men of War, Close Combat and modern isometric tactics RTS games.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Big+Shoulders+Stencil+Display:wght@700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Big+Shoulders+Stencil+Display:wght@700;900&family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
 <style>
 /* VOICE: quiet, professional, a modern tactical sim
    IDEA: the battlefield is a sunlit diorama; the HUD is smoked glass laid over it
@@ -459,6 +459,21 @@ select{font:inherit;font-size:15px;background:#1a1a16;color:var(--ink);border:1p
   .kdl{grid-template-columns:1fr}.fac p,.fac .eq{font-size:13px}.fac b{font-size:21px}.fac{padding:14px 16px}
   .seg button{padding:8px 11px}
 }
+/* ---- 1991 on a worn VHS tape: scanlines, a tracking band, the camcorder date; the local radio underneath ---- */
+.vhs{position:fixed;inset:0;z-index:5;pointer-events:none}.vhs::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+.vhs span{position:absolute;top:calc(env(safe-area-inset-top) + 14px);font:400 26px/1 "VT323",monospace;color:#f3f0e4;text-shadow:2px 0 rgba(255,40,60,.55),-2px 0 rgba(40,200,255,.45),0 0 6px rgba(0,0,0,.6);mix-blend-mode:normal;letter-spacing:.04em}
+.vhs .vplay{right:calc(env(safe-area-inset-right) + 270px)}#vhstc{right:calc(env(safe-area-inset-right) + 20px)}
+.vband{position:absolute;left:0;right:0;height:9vh;top:-10vh;background:linear-gradient(0deg,transparent,rgba(255,255,255,.07) 40%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.07) 60%,transparent);animation:vband 9s linear infinite;mix-blend-mode:screen}
+@keyframes vband{0%{top:-10vh}70%{top:110vh}100%{top:110vh}}
+.radio{position:fixed;left:0;right:0;bottom:0;z-index:4;display:flex;align-items:center;gap:12px;height:30px;padding:0 0 env(safe-area-inset-bottom);background:rgba(10,10,8,.82);border-top:1px solid rgba(226,177,73,.35);font:500 13px/30px "Barlow",sans-serif;color:#d9d0b8;overflow:hidden}
+.radio b{flex:none;padding:0 12px;background:#7d1410;color:#f3e8cf;font:700 11px/30px "Barlow",sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.rtrack{flex:1;overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.rtrack span{display:inline-block;padding-left:100%;animation:rtick 150s linear infinite}.rtrack em{font-style:normal;color:#9a927c}.rtrack i{font-style:normal;color:#e2b149;margin:0 14px}
+@keyframes rtick{to{transform:translateX(-100%)}}
+#start[hidden] .vhs,#start[hidden] .radio{display:none}
+h1 small.cyr::before{display:none}h1 small.cyr{-webkit-text-fill-color:#c9bf9f;text-transform:none;font:400 15px/1.2 "Special Elite","Courier New",monospace;letter-spacing:.08em;color:#c9bf9f;margin-top:6px}
+.mshell{bottom:30px}
+@media (max-width:700px){.vhs span{font-size:19px}.vhs .vplay{right:calc(env(safe-area-inset-right) + 200px)}}
 /* ===== point man ===== */
 .pmme{position:absolute;left:0;top:0;width:0;height:0;border:7px solid transparent;border-top:10px solid var(--gold2);translate:-50% -100%;filter:drop-shadow(0 1px 2px #000);display:none}
 body.pmode #side,body.pmode #bottom,body.pmode #mini,body.pmode #sel,body.pmode #log,body.pmode #drawer,body.pmode [data-spd],body.pmode #spdcyc,body.pmode #tip{display:none!important}
@@ -619,6 +634,44 @@ html,body{height:var(--apph,100%)}
 .pmx.hit::after{width:16px;height:16px;margin:-8px;border-radius:0;background:linear-gradient(45deg,transparent 44%,#fff 44%,#fff 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,#fff 44%,#fff 56%,transparent 56%)}
 .pmx.kill::after{width:22px;height:22px;margin:-11px;border-radius:0;background:linear-gradient(45deg,transparent 42%,#ff5a44 42%,#ff5a44 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,#ff5a44 42%,#ff5a44 58%,transparent 58%)}
 body.pmode #cv{cursor:none}
+/* ---- being the soldier: what he can see and feel, nothing else ---- */
+body.pmode:not(.drive) #score,body.pmode:not(.drive) #res,body.pmode:not(.drive) #menu>*:not(#pause),body.pmode:not(.drive) #toast:not(.show){display:none!important}
+body.pmode:not(.drive) #pause,body:not(.touch).pmode:not(.drive) .pmbtns #pmexit{opacity:.42}
+body.pmode:not(.drive) .pmnerve{display:none}
+body.pmode:not(.drive) .pmname,body.pmode:not(.drive) .pmhint{opacity:0;transition:opacity 1.6s}
+body.pmode:not(.drive) #pm.intro .pmname,body.pmode:not(.drive) #pm.intro .pmhint{opacity:1}
+body.pmode:not(.drive) .pmammo{opacity:0;transition:opacity .9s;font-size:13px}
+body.pmode:not(.drive) .pmammo.show{opacity:.85}
+.pmx.solo{border-color:rgba(255,245,220,.16);box-shadow:none}.pmx.solo::after{width:2px;height:2px;margin:-1px;background:rgba(255,250,235,.8)}
+body.touch.pmode:not(.drive) .pmbtns button{background:rgba(18,18,15,.3);border-color:rgba(255,236,190,.14);color:rgba(240,230,205,.7)}
+body.touch.pmode:not(.drive) .pmbtns #pmfire{background:rgba(120,30,22,.32)}
+body.pmdead #pausedtag,body.pmdead .pmsay,body.pmdead .pmbtns,body.pmdead .pmhud,body.pmdead .pmstick,body.pmdead #pmx,body.pmdead #menu{display:none!important}
+.pmsay{position:absolute;left:50%;bottom:24%;translate:-50% 0;max-width:80vw;text-align:center;font:600 17px/1.25 "Barlow",sans-serif;color:#f2e9cf;text-shadow:0 1px 3px #000,0 0 12px rgba(0,0,0,.6);opacity:0;transition:opacity .35s}
+.pmsay.on{opacity:1}.pmsay i{display:block;font:400 12.5px "Barlow",sans-serif;color:#c9c1aa;font-style:normal;margin-top:2px}
+/* the field medical report: typed on grey army paper */
+.pmreport{position:absolute;right:calc(env(safe-area-inset-right) + 3vw);top:50%;translate:0 -50%;width:min(620px,94vw);max-height:92vh;overflow:auto;pointer-events:auto;
+ background:linear-gradient(0deg,rgba(120,100,60,.08),rgba(255,255,240,.12)),repeating-linear-gradient(0deg,transparent 0 23px,rgba(70,60,40,.07) 23px 24px),#d9d2bd;color:#2a2620;
+ font:14px/1.35 "Special Elite","Courier New",monospace;box-shadow:0 18px 60px rgba(0,0,0,.6),inset 0 0 60px rgba(120,95,50,.25);padding:18px 22px 16px;animation:pmrIn .6s ease-out;border-radius:2px}
+@keyframes pmrIn{from{opacity:0;transform:translateY(16px) rotate(.6deg)}}
+.pmr-head{border-bottom:2px solid #2a2620;padding-bottom:8px;margin-bottom:10px;position:relative}
+.pmr-head>span{display:block;font-size:10.5px;letter-spacing:.12em}.pmr-head .cy{color:#5a5244}
+.pmr-head h2{margin:6px 0 2px;font:400 26px/1.1 "Special Elite","Courier New",monospace;text-transform:uppercase;color:#7d1410;letter-spacing:.04em}
+.pmr-head small{font-size:11.5px;color:#4b4438}
+.pmr-head::after{content:"";position:absolute;right:4px;top:2px;width:70px;height:70px;border:3px double rgba(125,20,16,.55);border-radius:50%;transform:rotate(-14deg);
+ background:radial-gradient(circle,transparent 46%,rgba(125,20,16,.5) 47% 49%,transparent 50%)}
+.pmr-body{display:grid;grid-template-columns:minmax(180px,250px) 1fr;gap:14px;align-items:start}
+.pmfig{width:100%;height:auto}.pmink path,.pmink circle{fill:rgba(255,252,240,.35);stroke:#2a2620;stroke-width:1.3;stroke-linejoin:round}
+.pmn{font:700 11px "Special Elite","Courier New",monospace;fill:#7d1410}.pmlab{font:10px "Special Elite","Courier New",monospace;fill:#4b4438;text-anchor:middle}.pmlr{font:9px "Special Elite",monospace;fill:#7a715f}
+.pmr-txt dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0 0 8px;font-size:12.5px}.pmr-txt dt{color:#5a5244;text-transform:uppercase;font-size:10.5px;padding-top:2px}
+.pmr-txt dd{margin:0}.pmr-txt dd.cause{color:#7d1410}.pmr-txt dd span{color:#4b4438;font-size:11.5px}
+.pmw{list-style:none;margin:0;padding:6px 0 0;border-top:1px dashed #6b6252}.pmw li{display:grid;grid-template-columns:20px 1fr;gap:6px;padding:3px 0;font-size:12.5px}
+.pmw li b{color:#7d1410}.pmw li i{display:block;font-style:normal;color:#5a5244;font-size:11px}.pmw li.fatal span{text-decoration:underline;text-decoration-color:#7d1410}.pmw em{color:#7d1410;font-style:normal}
+.pmr-rec{font-size:11.5px;color:#4b4438;margin:8px 0 0}
+.pmr-foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px;border-top:2px solid #2a2620;padding-top:10px}
+.pmr-foot button{font:600 13px "Barlow",sans-serif;letter-spacing:.04em;text-transform:uppercase;padding:9px 14px;border:1.5px solid #2a2620;background:transparent;color:#2a2620;cursor:pointer;border-radius:0}
+.pmr-foot button.pri{background:#2a2620;color:#e9e1c9}
+@media(max-width:620px),(orientation:portrait){.pmreport{right:3vw;left:3vw;width:auto;top:auto;bottom:calc(env(safe-area-inset-bottom) + 10px);translate:none;max-height:72vh;padding:14px 14px 12px}.pmr-body{grid-template-columns:1fr}.pmfig{max-width:300px;margin:0 auto;display:block}}
+
 
 /* ---- soldier card: the live facts up front, the paper file on request ---- */
 #dossier{width:330px;max-height:calc(100% - 140px)}
@@ -660,9 +713,11 @@ body.pmode #cv{cursor:none}
 <canvas id="ov"></canvas>
 
 <div id="start">
+  <div class="vhs" aria-hidden="true"><span class="vplay">▶ PLAY</span><span id="vhstc">14.10.1991 06:12:00</span><i class="vband"></i></div>
+  <div class="radio" aria-label="Radio bulletins"><b>Radio Kostrava · 94,6 MHz</b><div class="rtrack"><span id="rtext"></span></div></div>
   <div class="mshell">
     <nav class="mnav">
-      <h1>Fault Line '91<small>Autumn 1991 · a federation comes apart</small></h1>
+      <h1>Fault Line '91<small>Autumn 1991 · a federation comes apart</small><small class="cyr">Jesen 1991. · Јесен 1991.</small></h1>
       <div class="mbtns">
         <button class="mb on" data-page="skirmish"><b>Skirmish</b><span>Choose a side and fight for the valley</span></button>
         <button class="mb" data-page="campaign"><b>Campaign</b><span>Seven battles. Your men carry on, or do not</span></button>
@@ -844,6 +899,8 @@ body.pmode #cv{cursor:none}
   <div class="pmhud"><div class="pmname" id="pmname"></div><div class="pmammo" id="pmammo"></div><div class="pmnerve"><i id="pmnerve"></i></div><div class="pmhint" id="pmhint"></div></div>
   <div class="pmscope" id="pmscope"><div class="pmzoom"><button id="pmzout">−</button><span id="pmmag">4×</span><button id="pmzin">+</button></div></div><div class="pmx" id="pmx"></div><div class="pmme" id="pmme"></div>
   <div class="pmstick" id="pmstick"><i></i></div>
+  <div class="pmsay" id="pmsay"></div>
+  <div class="pmreport" id="pmreport" hidden></div>
   <div class="pmbtns"><button id="pmfire">Fire</button><button id="pmads">Aim</button><button id="pmcrouch">Crouch</button><button id="pmnade">Grenade</button><button id="pmfollow">Hold</button><button id="pmexit">Command</button></div>
 </div>
 <div id="pausem" hidden>
@@ -916,6 +973,7 @@ body.pmode #cv{cursor:none}
 <script src="js/drive.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/pointman.js"></script>
+<script src="js/postmortem.js"></script>
 <script src="js/campaign.js"></script>
 <script src="js/link.js"></script>
 <script src="js/menu.js"></script>

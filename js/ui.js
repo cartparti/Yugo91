@@ -125,7 +125,7 @@ class UI {
       if (!this.game || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || !$('start').hidden) return;
       const k = e.key.toLowerCase(); this.keys[k] = true;
       if (!$('pausem').hidden) { if (k === 'escape') this.closePause(); return; }
-      if (this.pm) { if (k === 'escape' && !e.repeat) { this.pm.exit(); return; } this.pm.key(k, true, e); return; }
+      if (this.pm) { if (k === 'escape' && !e.repeat && !this.pm.dead) { this.pm.exit(); return; } this.pm.key(k, true, e); return; }
       if (k === 'v' && !e.repeat) { this.takePoint(); return; }
       if (k === 'escape' && !this.dz && !this.order && !this.artyMode && !this.callUnit && !this.callAir && !this.sel.size && $('help').hidden) { this.openPause(); return; }
       if (k === ' ') { e.preventDefault(); }

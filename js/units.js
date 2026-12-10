@@ -36,9 +36,12 @@ class Soldier {
     // identity record + gore event (visual only; nothing here feeds back into the simulation)
     const blast = G.blastCtx, site = blast ? (blast.crush ? 'crush' : 'shrapnel') : woundSite();
     const w = wname || (blast ? blast.w : src && src.kind === 'sold' ? src.w.name : src && src.kind === 'veh' ? src.name + ' fire' : 'unknown');
-    const p = this.p; p.wounds.push({ t: G.time, site, w, dmg: Math.round(dmg) }); if (p.wounds.length > 8) p.wounds.shift();
-    this.hitT = G.time; p.pv = (p.pv || 0) + 1;
     const a = src && src.x !== undefined ? Math.atan2(this.y - src.y, this.x - src.x) : blast ? Math.atan2(this.y - blast.y, this.x - blast.x) : RNG() * TAU;
+    // for the record only: how far off the shooter was and which way the man was facing when it struck
+    const ox = src && src.x !== undefined ? src.x : blast ? blast.x : null, oy = src && src.x !== undefined ? src.y : blast ? blast.y : null;
+    const p = this.p; p.wounds.push({ t: G.time, site, w, dmg: Math.round(dmg), d: ox !== null ? Math.round(Math.hypot(this.x - ox, this.y - oy)) : null, rel: ox !== null ? +angDiff(this.face, a + Math.PI).toFixed(2) : null, hv: !!(src && src.w && (src.w.type === 'hmg' || src.w.type === 'autocannon')) });
+    if (p.wounds.length > 8) p.wounds.shift();
+    this.hitT = G.time; p.pv = (p.pv || 0) + 1;
     this.lastHitA = a; this.fear = Math.min(100, this.fear + 35 / this.courage); this.poseT = Math.min(this.poseT, 0.12);
     G.fx.push({ type: 'blood', x: this.x, y: this.y, a, dmg, blast: !!blast, kill: this.hp <= 0, site, t: 0, life: 0.3 });
     if (src && src.p && this.hp > 0) src.p.hits++;

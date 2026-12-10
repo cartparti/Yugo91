@@ -28,22 +28,23 @@ class PointMan {
     this.s = s; this.sq = s.squad; s.pm = true; this.sq.pmS = s; this.sq.pmFollow = this.sq.pmFollow !== false; this.sq.stop();
     const pw = PM_W[s.wk] || PM_W.m70; this.pw = pw;
     if (s.mag === undefined) { s.mag = s.w.type === 'mortar' ? pw.mag : Math.min(pw.mag, s.ammo); if (s.w.type !== 'mortar') s.ammo -= s.mag; } if (s.nades === undefined) s.nades = s.w.type === 'mortar' ? 0 : 2;
-    s.reloadT = 0; this.deadT = 0; this.launcher = false;
+    s.reloadT = 0; this.dead = null; this.launcher = false; this.said = {}; this.sayT = 0; this.mates = s.squad.soldiers.filter(o => o.alive).length; this.contact = !!s.squad.targets.length;
+    $('pm').classList.add('intro'); clearTimeout(this.introT); this.introT = setTimeout(() => $('pm').classList.remove('intro'), 7000);
     if (s.w.type === 'mortar') { this.pw = PM_W.m57; s.mag = Math.min(s.mag, 8); } // the mortarman fights with his pistol
     this.r.pmCam = true; this.lookA = s.face || this.lookA; this.lookP = 0.1;
-    $('pmname').innerHTML = `<b>${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)}</b><span>${esc(s.role)} · ${esc(this.sq.name)}</span>`;
-    this.ui.flashMsg(`You are ${s.p.first} ${s.p.last}, ${s.p.age}. ${s.p.traits && s.p.traits.length ? s.p.traits.map(t => t[0]).join(', ') + '.' : ''}`);
+    $('pmname').innerHTML = `<b>${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)}</b><span>${esc(s.role)} · ${esc(this.sq.name)} · ${s.p.age}, from ${esc(s.p.born)}</span>`;
     $('pmfollow').textContent = this.sq.pmFollow ? 'Hold' : 'Follow';
     $('pmnade').hidden = !s.nades; this.updateHud(true);
   }
   release() { const s = this.s; if (!s) return; this.lastS = { x: s.x, y: s.y }; s.pm = false; s.moving = false; s.run = false; s.tx = s.x; s.ty = s.y; if (this.sq.pmS === s) this.sq.pmS = null; this.sq.stop(); }
   exit() {
+    if (this.dead && this.dead.shown && !this.wasPaused && this.ui.paused) this.ui.togglePause(); this.dead = null;
     this.release(); this.s = null;
     if (this.r.fogU && this.r.fogU.uCut) this.r.fogU.uCut.value.w = 0;
     const s0 = this.lastS; if (s0) { this.r.cam.x = s0.x; this.r.cam.y = s0.y; }
     this.r.pmCam = false; this.r.fpv = null; this.r.dist = this.cam0.dist; this.r.pitch = this.cam0.pitch;
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-    document.body.classList.remove('pmode'); $('pm').hidden = true; $('pmx').style.display = 'none'; $('pmme').style.display = 'none'; $('pmvig').style.opacity = 0;
+    document.body.classList.remove('pmode', 'pmdead'); $('pm').hidden = true; $('pmx').style.display = 'none'; $('pmme').style.display = 'none'; $('pmvig').style.opacity = 0; $('pmreport').hidden = true; $('pmsay').classList.remove('on');
     this.ui.pm = null;
   }
   // screen-space basis of the ground: which world direction is "up" and "right" on screen
@@ -51,6 +52,7 @@ class PointMan {
   // ---------- input ----------
   key(k, down, e) {
     this.keys[k] = down; if (!down) return;
+    if (this.dead) { if (this.dead.shown && (k === 'enter' || k === ' ') && $('pmrnext')) $('pmrnext').click(); else if (this.dead.shown && (k === 'escape' || k === 'v')) $('pmrcmd').click(); return; }
     if (k === 'v' || k === 'escape') { this.exit(); return; }
     if (k === 'c') this.cycleStance();
     if (k === 'g') this.grenade();
@@ -146,7 +148,7 @@ class PointMan {
     let fov = (ads ? (scoped ? 64 / mag : 40) : 62) / (scoped ? 1 : this.zoomK || 1) * (1 - clamp(f / 400, 0, 0.12));
     const asp = r.cv.clientWidth / Math.max(1, r.cv.clientHeight);
     if (asp < 1.2) { const hf = fov * Math.PI / 180 * 1.25; fov = Math.min(95, 2 * Math.atan(Math.tan(hf / 2) / asp) * 180 / Math.PI); } // portrait: keep a useful width
-    r.fpv = { x: ex, y: ey, z: ez + bob, dx: dirX, dy: dirY, dz: dirZ, fov, cx: s.x + fwx * 40, cy: s.y + fwy * 40, self: !eyes, bid };
+    r.fpv = { x: ex, y: ey, z: ez + bob, dx: dirX, dy: dirY, dz: dirZ, fov, cx: s.x + fwx * 40, cy: s.y + fwy * 40, self: !eyes, bid, solo: true };
     // aim: where the crosshair meets the ground (or the far end of his range if he looks at the sky)
     const W = r.cv.clientWidth, H = r.cv.clientHeight, cxS = W / 2, cyS = H * 0.5;
     const w = r.camera ? r.s2w(cxS, cyS) : null; let aimA = this.lookA, aimD = s.w.range;
@@ -188,6 +190,7 @@ class PointMan {
       if (away && sprint) sq.morale -= dt * 5; else if (g.time - this.lastFire < 1.5) { sq.morale = Math.min(100 * (sq.def.morale || 1), sq.morale + dt * 2.5); sq.sup = Math.max(0, sq.sup - dt * 4); }
     }
     if (r.fogU && r.fogU.uCut) { r.fogU.uCut.value.set(s.x, r.hAt(s.x, s.y) + 0.6, s.y, 2.2); }
+    this.barks(dt);
     this.updateHud();
   }
   shoot(a, aimD) {
@@ -237,15 +240,47 @@ class PointMan {
     s.nades--; this.nadeT = this.g.time + 1.2; this.g.throwGrenade(s, s.x + (this.aim.x - s.x) * k, s.y + (this.aim.y - s.y) * k); s.reveal = 2;
     $('pmnade').hidden = !s.nades;
   }
+  // he falls; the view sinks to the grass, then rises out of him and looks down at what is left,
+  // and the medical report is typed up beside the body
   onDeath(dt) {
-    const ui = this.ui;
-    if (!this.deadT) { this.deadT = 3; ui.flashMsg(`${this.s.p.first} ${this.s.p.last} is down.`); ui.openDossier(this.s); $('pmvig').style.opacity = 1; this.firing = false; }
-    this.deadT -= dt;
-    if (this.deadT <= 0) {
-      const next = this.sq.alive && this.sq.soldiers.find(o => o.alive && !o.pm);
-      ui.closeDossier();
-      if (next) { this.enter(next); } else { ui.flashMsg('The squad is gone.'); this.exit(); }
+    const ui = this.ui, r = this.r, g = this.g, s = this.s;
+    if (!this.dead) {
+      const f = r.fpv || { x: s.x, y: s.y, z: r.hAt(s.x, s.y) + 1.7, dx: Math.cos(this.lookA), dy: Math.sin(this.lookA), dz: 0, fov: 62 };
+      this.dead = { t: 0, x: f.x, y: f.y, z: f.z, dx: f.dx, dy: f.dy, fov: f.fov, orb: Math.atan2(f.dy, f.dx) + Math.PI * 0.75, shown: false };
+      this.firing = false; this.ads = false; $('pmvig').classList.add('hurt'); $('pmvig').style.opacity = 1; $('pmx').style.display = 'none';
+      if (r.fogU && r.fogU.uCut) r.fogU.uCut.value.w = 0;
+      if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+      document.body.classList.add('pmdead');
     }
+    const D = this.dead, now = performance.now() / 1000; dt = Math.min(0.25, now - (D.last || now)); D.last = now; D.t += dt; // real time: the report pauses the battle, not the camera
+    const b = s.body, st = b && r.anim && r.anim.get(b), rd = st && st.rag;
+    let bx = b ? b.x : s.x, by = b ? b.y : s.y, bz = r.hAt(bx, by) + 0.3;
+    if (rd && rd.p) { bx = (rd.p[0] + rd.p[3 * 4]) / 2 || bx; by = (rd.p[2] + rd.p[3 * 4 + 2]) / 2 || by; bz = rd.p[1] || bz; }
+    if (D.t < 1.4) { // falling: the world tips, the ground comes up, and he ends on his back looking at the sky
+      const k = D.t / 1.4, e = k * k, gz = r.hAt(D.x, D.y) + 0.28;
+      r.fpv = { x: D.x, y: D.y, z: lerp(D.z, gz, e), dx: D.dx, dy: D.dy, dz: lerp(-0.1, 0.42, e) + Math.sin(k * 9) * 0.03 * (1 - k), fov: D.fov, cx: D.x + D.dx * 40, cy: D.y + D.dy * 40, self: true, bid: -1, solo: true };
+      $('pmvig').style.opacity = (0.6 + 0.4 * k).toFixed(2);
+    } else { // out of the body: up and back, slowly circling the corpse
+      const k = clamp((D.t - 1.4) / 2.6, 0, 1), e = 1 - (1 - k) * (1 - k);
+      D.orb += dt * 0.07; const rad = lerp(0.6, 3.6, e), hz = lerp(0.6, 4.2, e);
+      const cx = bx + Math.cos(D.orb) * rad, cy = by + Math.sin(D.orb) * rad, cz = Math.max(r.hAt(cx, cy) + 0.5, bz + hz);
+      // once the report is up, frame him in the space it leaves: to the left on a wide screen, above it on a phone
+      D.sk = (D.sk || 0) + ((D.shown ? 1 : 0) - (D.sk || 0)) * Math.min(1, dt * 2); const port = r.cv.clientWidth < r.cv.clientHeight * 1.1;
+      const fx0 = bx - cx, fy0 = by - cy, fl = Math.hypot(fx0, fy0) || 1, rx = -fy0 / fl, ry = fx0 / fl;
+      const lx = bx + (port ? 0 : rx * 1.9 * D.sk), ly = by + (port ? 0 : ry * 1.9 * D.sk), lz = bz - (port ? 2.4 * D.sk : 0);
+      const ddx = lx - cx, ddy = ly - cy, ddz = lz - cz, L = Math.hypot(ddx, ddy, ddz) || 1;
+      r.fpv = { x: cx, y: cy, z: cz, dx: ddx / L, dy: ddy / L, dz: ddz / L, fov: 50, cx: bx, cy: by, self: true, bid: -1, solo: true };
+      $('pmvig').style.opacity = lerp(1, 0.55, e).toFixed(2);
+      if (!D.shown && D.t > 2.6) { D.shown = true; this.showReport(); }
+    }
+  }
+  showReport() {
+    const ui = this.ui, s = this.s, next = this.sq.alive && this.sq.soldiers.find(o => o.alive && !o.pm);
+    const el = $('pmreport'); el.innerHTML = postMortemHTML(s, { next, t: this.g.time }); el.hidden = false;
+    this.wasPaused = ui.paused; if (!ui.paused && ui.togglePause) ui.togglePause();
+    const done = (o) => { el.hidden = true; document.body.classList.remove('pmdead'); $('pmvig').classList.remove('hurt'); if (!this.wasPaused && ui.paused && ui.togglePause) ui.togglePause(); this.dead = null; if (o) this.enter(o); else { if (!next) ui.flashMsg('The squad is gone.'); this.exit(); } };
+    const bn = $('pmrnext'); if (bn) bn.onclick = () => done(next.alive ? next : this.sq.soldiers.find(o => o.alive && !o.pm));
+    $('pmrcmd').onclick = () => done(null);
   }
   // the house whose walls enclose this point, or -1
   houseAt(x, y) {
@@ -263,6 +298,27 @@ class PointMan {
     }
     return false;
   }
+  // the squad shouts what the old overlay used to draw: incoming fire, contacts, a man down
+  say(key, sc, en, cd = 8) {
+    const g = this.g; if ((this.said[key] || -99) > g.time - cd || this.sayT > 0.6) return;
+    this.said[key] = g.time; this.sayT = 3.2; const e = $('pmsay'); e.innerHTML = `${esc(sc)}<i>${esc(en)}</i>`; e.classList.add('on');
+  }
+  barks(dt) {
+    const s = this.s, g = this.g, sq = this.sq, kto = sq.faction === 'KTO';
+    if (this.sayT > 0) { this.sayT -= dt; if (this.sayT <= 0) $('pmsay').classList.remove('on'); }
+    const rel = (x, y) => { const a = angDiff(this.lookA, Math.atan2(y - s.y, x - s.x)); return Math.abs(a) < 0.6 ? 0 : Math.abs(a) > 2.4 ? 2 : a > 0 ? 1 : 3; };
+    const dirSC = kto ? ['naprijed', 'desno', 'iza nas', 'lijevo'] : ['napred', 'desno', 'iza nas', 'levo'], dirEN = ['ahead', 'right', 'behind us', 'left'];
+    for (const f of g.fx) if (f.type === 'artyMark' && f.team !== sq.team && !f.illum && dist(f.x, f.y, s.x, s.y) < f.r + 70) { this.say('arty', kto ? 'Granate! Lezi, lezi!' : 'Granate! Lezi!', 'Shells! Get down!', 20); break; }
+    const n = sq.soldiers.filter(o => o.alive).length;
+    if (n < this.mates) { let d = null, dt0 = -1; for (const o of sq.soldiers) { if (o.alive || o.pm || !o.p) continue; const w = o.p.wounds[o.p.wounds.length - 1], tt = w ? w.t : 0; if (tt > dt0) { dt0 = tt; d = o; } }
+      if (d && d.p) this.say('down', d.p.down ? `Bolničar! ${d.p.nick || d.p.first} je pogođen!` : `${d.p.nick || d.p.first}! Ubili su ${d.p.female ? 'je' : 'ga'}!`, d.p.down ? `Medic! ${d.p.nick || d.p.first} is hit!` : `${d.p.nick || d.p.first}! They got ${d.p.female ? 'her' : 'him'}!`, 4); }
+    this.mates = n;
+    const t = sq.targets[0], has = !!t;
+    if (has && !this.contact) { const k = rel(t.u.x, t.u.y), veh = t.u.kind === 'veh'; this.say('contact', veh ? `Tenk! ${dirSC[k][0].toUpperCase() + dirSC[k].slice(1)}!` : `Kontakt, ${dirSC[k]}!`, veh ? `Armour, ${dirEN[k]}!` : `Contact, ${dirEN[k]}!`, 6); }
+    this.contact = has;
+    if (s.w.type !== 'mortar' && s.ammo <= 0 && s.mag <= this.pw.mag * 0.5) this.say('ammo', kto ? 'Zadnji okvir!' : 'Poslednji okvir!', 'Last magazine!', 60);
+    if (sq.sup > 70) this.say('pinned', kto ? 'Prikovali su nas!' : 'Prikovani smo!', 'We are pinned down!', 25);
+  }
   updateHud(force) {
     const s = this.s; if (!s) return;
     $('pmme').style.display = 'none';
@@ -270,9 +326,12 @@ class PointMan {
     const rad = clamp(Math.tan(this.spread * 1.6 + 0.004) / Math.tan(fov / 2) * H / 2, 6, 140);
     x.style.display = 'block'; x.style.transform = `translate(${r.cv.clientWidth / 2}px,${H * 0.5}px)`; x.style.width = x.style.height = (rad * 2) + 'px';
     const d = dist(s.x, s.y, this.aim.x, this.aim.y);
-    x.classList.toggle('far', d > (this.launcher ? s.at.range : s.w.range) * 1.05 && !this.aimLock); x.classList.toggle('lnch', this.launcher); x.classList.toggle('lock', !!this.aimLock);
-    this.hitT = Math.max(0, this.hitT - 1 / 60); this.killT = Math.max(0, (this.killT || 0) - 1 / 60); x.classList.toggle('hit', this.hitT > 0); x.classList.toggle('kill', this.killT > 0);
+    x.classList.add('solo'); x.classList.toggle('lnch', this.launcher); // no hit markers, no range colours: he finds out the way a soldier does
     this.hudT = (this.hudT || 0) - 1; if (this.hudT > 0 && !force) return; this.hudT = 6;
+    // the ammunition count shows only when something changes (a reload, a magazine running low, a launcher), then fades
+    const ak = `${s.mag <= 5 ? 'low' : s.mag}|${s.reloadT > 0}|${this.launcher}|${s.nades}|${s.atAmmo}`;
+    if (ak !== this.ammoKey) { const first = this.ammoKey === undefined; this.ammoKey = ak; if (!first || force) { $('pmammo').classList.add('show'); clearTimeout(this.ammoT); this.ammoT = setTimeout(() => $('pmammo').classList.remove('show'), 2600); } }
+    if (s.reloadT > 0 || this.launcher) { $('pmammo').classList.add('show'); clearTimeout(this.ammoT); this.ammoT = setTimeout(() => $('pmammo').classList.remove('show'), 1800); }
     const lw = this.launcher ? s.at.name + ` · ${s.atAmmo} left` : `${s.reloadT > 0 ? 'Reloading…' : s.mag + ' / ' + (s.w.type === 'mortar' ? this.pw.mag : s.ammo)}`;
     $('pmammo').innerHTML = `<b>${esc(this.launcher ? '' : (WEAPON_MODEL_NAME[s.kit && s.kit.model] || s.w.name).split(' (')[0])}</b> ${lw}${s.nades ? ` · <span>${s.nades} grenade${s.nades > 1 ? 's' : ''}</span>` : ''}${s.at && s.atAmmo && !this.launcher ? ` · <span>${esc(s.at.name)} ×${s.atAmmo} [2]</span>` : ''}`;
     $('pmnerve').style.width = clamp(100 - s.fear, 2, 100) + '%'; const th = s.squad.th; let cw = '';
