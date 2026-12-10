@@ -150,8 +150,17 @@ Object.assign(Renderer.prototype, {
     this.addDecal((cx + px) / 2, (cz + pz) / 2, 2, Math.random() * TAU, 0.2, st.poolS || rand(1.0, 1.5), fresh ? rand(14, 28) : 0.01);
     const moved = dist(st.rx0, st.ry0, px, pz); if (moved > 1.5 && fresh) this.addDecal((st.rx0 + px) / 2, (st.ry0 + pz) / 2, 3, Math.atan2(pz - st.ry0, px - st.rx0), 0.3, moved * 0.9 + 0.4, 0.3);
   },
+  // a wounded man being dragged to cover: his shoulders follow the rescuer's hands, his legs trail
+  dragRagdoll(b, rd) {
+    rd.sleep = false; rd.t = Math.min(rd.t, 3); rd.calm = 0;
+    const p = rd.p, o = rd.o, ang = Math.atan2(b.hy - b.dy, b.hx - b.dx), ca = Math.cos(ang), sa = Math.sin(ang), h = this.hAt(b.dx, b.dy) + 0.42 * rd.sc;
+    const pin = (j, x, y, z, k) => { const i = j * 3; p[i] = lerp(p[i], x, k); p[i + 1] = lerp(p[i + 1], y, k); p[i + 2] = lerp(p[i + 2], z, k); o[i] = lerp(o[i], p[i], 0.6); o[i + 1] = lerp(o[i + 1], p[i + 1], 0.6); o[i + 2] = lerp(o[i + 2], p[i + 2], 0.6); };
+    for (const [j, side] of [[9, -1], [12, 1]]) pin(j, b.dx + ca * 0.25 - sa * side * 0.2 * rd.sc, h, b.dy + sa * 0.25 + ca * side * 0.2 * rd.sc, 0.35);
+    pin(2, b.dx + ca * 0.4, h + 0.08, b.dy + sa * 0.4, 0.2);
+  },
   drawRagdoll(b, st, dt) {
-    const rd = st.rag; if (!rd.sleep) { rd.update(dt); if (rd.sleep) this.ragSettled(b, st); }
+    const rd = st.rag; if (b.drag) this.dragRagdoll(b, rd);
+    if (!rd.sleep) { rd.update(dt); if (rd.sleep) this.ragSettled(b, st); }
     else if (!st.pooled && this.goreLevel() !== 'off') this.ragSettled(b, st);
     if (!rd.sleep && this.g.time - b.t > 1.2 && !st.pooledEarly && this.goreLevel() !== 'off') { st.pooledEarly = true; }
     const cw = this.crowd, A = this.tA, B = this.tB, C = this.tC, age = this.g.time - b.t;

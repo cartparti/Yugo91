@@ -14,7 +14,7 @@ class Logistics {
     if (!w || s.squad.def.cost === 0 || (bc && (bc.crush || bc.r >= 9)) || s.hp < -70) return false;
     const site = w.site || '', base = /head|neck|face/.test(site) ? 0.08 : /chest|heart|abdomen|stomach|back|torso/.test(site) ? 0.45 : 0.75;
     if (RNG() > base) return false;
-    const c = { s, x: s.x, y: s.y, team: s.team, t: g.time, until: g.time + rand(BLEED[0], BLEED[1]), medic: null, care: 0 };
+    const c = { s, x: s.x, y: s.y, team: s.team, sq: s.squad, t: g.time, until: g.time + rand(BLEED[0], BLEED[1]), medic: null, care: 0, need: 6, tries: 0 };
     this.cas.push(c); p.down = true; return true;
   }
   save(c, m) {
@@ -24,6 +24,13 @@ class Logistics {
     const b = g.bodies.find(b => b.s === s); if (b) b.evac = true;
     if (m && m.p) m.p.saves = (m.p.saves || 0) + 1;
     if (c.team === g.playerTeam) g.log(`✚ ${m ? `${m.p.first} ${m.p.last} patched up` : 'Stretcher-bearers carried off'} ${RANK_ABBR[p.rank] || p.rank} ${p.first} ${p.last}: on his way to the aid post.`, c.team);
+  }
+  assign(c, m, buddy) { c.medic = m; c.buddy = buddy; c.need = buddy ? 11 : 6; c.care = 0; c.phase = 'go'; m.task = c; m.treat = false; }
+  release(c) { const m = c.medic; if (m) { if (m.task === c) m.task = null; m.treat = false; m.drag = false; } c.medic = null; c.hx = undefined; if (c.phase === 'drag') c.phase = 'go'; if (c.b) c.b.drag = false; }
+  threatTo(c) {
+    const g = this.g; let best = null, bd = 260;
+    for (const u of g.units) { if (!u.alive || u.team === c.team || !g.visibleTo(u, c.team)) continue; const d = dist(u.x, u.y, c.x, c.y); if (d < bd) { bd = d; best = u; } }
+    return best || (c.sq.alive && c.sq.th) || null;
   }
   // ---- engineering ----
   task(sq, kind, x, y) {
@@ -76,18 +83,58 @@ class Logistics {
   // ---- per frame ----
   update(dt) {
     const g = this.g; this.t -= dt;
-    // casualties bleed; a medic in a nearby squad runs out to the nearest one
+    // casualties bleed. A medic runs out to the nearest one; failing that, one of his own mates goes.
+    // A man lying in the open is dragged into cover first, then patched up.
     for (const c of this.cas) {
       if (c.done) continue;
-      if (g.time > c.until) { c.done = true; c.s.p.down = false; if (c.team === g.playerTeam) { const p = c.s.p; g.log(`✝ ${RANK_ABBR[p.rank] || p.rank} ${p.first} ${p.last} died of his wounds.`, c.team); } if (c.medic) c.medic.task = null; continue; }
-      if (c.medic && (!c.medic.alive || c.medic.task !== c)) c.medic = null;
-      if (c.medic && dist(c.medic.x, c.medic.y, c.x, c.y) < 1.8) { c.care += dt; c.medic.treat = true; if (c.care > 6) { c.medic.task = null; c.medic.treat = false; this.save(c, c.medic); } }
+      const m = c.medic;
+      if (g.time > c.until) { c.done = true; c.s.p.down = false; this.release(c); if (c.team === g.playerTeam) { const p = c.s.p; g.log(`✝ ${RANK_ABBR[p.rank] || p.rank} ${p.first} ${p.last} died of his wounds.`, c.team); } continue; }
+      if (m && (!m.alive || m.task !== c || m.pm)) { this.release(c); continue; }
+      if (!m) continue;
+      const d = dist(m.x, m.y, c.x, c.y);
+      if (c.phase === 'go' && d < 1.8) { // reached him: is he lying where the enemy can hit him?
+        const th = this.threatTo(c); let to = null;
+        if (th && coverVs(c.x, c.y, th.x, th.y) > 0.6) { const spot = c.sq.nearCover(c, 4, th); if (spot && coverVs(spot.x, spot.y, th.x, th.y) < coverVs(c.x, c.y, th.x, th.y) - 0.15 && dist(spot.x, spot.y, c.x, c.y) > 2) to = spot; }
+        if (to) { c.phase = 'drag'; c.to = to; m.drag = true; if (c.team === g.playerTeam && RNG() < 0.6) g.log(`${m.p.first} ${m.p.last} is dragging ${c.s.p.first} ${c.s.p.last} into cover.`, c.team); }
+        else c.phase = 'treat';
+      }
+      if (c.phase === 'drag') {
+        const dx = c.to.x - c.x, dy = c.to.y - c.y, L = Math.hypot(dx, dy);
+        if (L < 0.4) { c.phase = 'treat'; m.drag = false; c.hx = undefined; if (c.b) c.b.drag = false; }
+        else {
+          if (d < 1.9) { const k = Math.min(L, 1.15 * dt) / L; c.x += dx * k; c.y += dy * k; }
+          c.hx = c.x + dx / L * 0.9; c.hy = c.y + dy / L * 0.9; // he walks backwards ahead of the man, hands under his arms
+          const b = c.b || (c.b = g.bodies.find(b => b.s === c.s)); if (b) { b.drag = true; b.dx = c.x; b.dy = c.y; b.hx = c.hx; b.hy = c.hy; }
+        }
+      }
+      if (c.phase === 'treat' && d < 1.8) {
+        c.care += dt; m.treat = true;
+        if (c.care > c.need) {
+          m.task = null; m.treat = false; c.medic = null; c.care = 0;
+          if (!c.buddy || RNG() < 0.55) this.save(c, m);
+          else { // field dressing and a tourniquet buy him time, but he still needs a medic or a stretcher
+            c.until = Math.max(c.until, g.time) + 70; c.tries++; c.stable = true;
+            if (c.team === g.playerTeam) g.log(`${m.p.first} ${m.p.last} stopped ${c.s.p.first} ${c.s.p.last}'s bleeding, but he needs a medic.`, c.team);
+          }
+        }
+      }
     }
     for (const sq of g.squads) {
-      if (!sq.alive || sq.state === 'broken' || sq.state === 'pinned') continue;
-      const m = sq.soldiers.find(s => s.alive && s.role === 'Medic' && !s.pm); if (!m || m.task) continue;
-      let best = null, bd = 85; for (const c of this.cas) { if (c.done || c.medic || c.team !== sq.team) continue; const d = dist(m.x, m.y, c.x, c.y); if (d < bd) { bd = d; best = c; } }
-      if (best) { best.medic = m; m.task = best; if (RNG() < 0.5 && sq.team === g.playerTeam) g.log(`${sq.name}: medic ${m.p.last} is running out to ${best.s.p.first} ${best.s.p.last}.`, sq.team); }
+      if (!sq.alive || sq.state === 'broken') continue;
+      // the squad medic, if he is free (not when his squad is pinned flat)
+      const md = sq.state !== 'pinned' && sq.soldiers.find(s => s.alive && s.role === 'Medic' && !s.pm && !s.task);
+      if (md) {
+        let best = null, bd = 85; for (const c of this.cas) { if (c.done || c.team !== sq.team || (c.medic && !c.buddy)) continue; const d = dist(md.x, md.y, c.x, c.y); if (d < bd) { bd = d; best = c; } }
+        if (best) { if (best.medic) this.release(best); this.assign(best, md, false); if (RNG() < 0.5 && sq.team === g.playerTeam) g.log(`${sq.name}: medic ${md.p.last} is running out to ${best.s.p.first} ${best.s.p.last}.`, sq.team); }
+      }
+      // buddy aid: a mate from his own squad, once, if no medic is on the way
+      for (const c of this.cas) {
+        if (c.done || c.medic || c.sq !== sq || c.tries >= 1) continue;
+        const near = sq.state === 'pinned' ? 18 : 45;
+        let best = null, bd = near;
+        for (const s of sq.soldiers) { if (!s.alive || s.pm || s.task || s.role === 'Squad leader' || s.hp < 40 || s.fear > 85 * s.courage || s.w.type === 'mortar') continue; const d = dist(s.x, s.y, c.x, c.y); if (d < bd) { bd = d; best = s; } }
+        if (best) { this.assign(c, best, true); if (sq.team === g.playerTeam && RNG() < 0.7) g.log(`${best.p.first} ${best.p.last} goes to help ${c.s.p.first} ${c.s.p.last}.`, sq.team); }
+      }
     }
     if (this.cas.length > 60) this.cas = this.cas.filter(c => !c.done);
     // engineer tasks

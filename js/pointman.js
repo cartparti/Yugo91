@@ -115,14 +115,15 @@ class PointMan {
     if (wl > 0.05) {
       const step = sp * dt * Math.min(1, wl);
       let nx = s.x + wx / wl * step, ny = s.y + wy / wl * step;
-      if (!g.map.passable(nx, ny, 'foot')) { if (g.map.passable(nx, s.y, 'foot')) ny = s.y; else if (g.map.passable(s.x, ny, 'foot')) nx = s.x; else { nx = s.x; ny = s.y; } }
+      const ok = (x, y) => g.map.passable(x, y, 'foot') && !this.wallBetween(s.x, s.y, x, y);
+      if (!ok(nx, ny)) { if (ok(nx, s.y)) ny = s.y; else if (ok(s.x, ny)) nx = s.x; else { nx = s.x; ny = s.y; } }
       s.x = nx; s.y = ny; s.moving = true; s.run = sprint; s.vel = sp * Math.min(1, wl); this.moveA = Math.atan2(wy, wx);
     } else { s.moving = false; s.run = false; s.vel = 0; }
     s.tx = s.x; s.ty = s.y; s.cower = false; s.evade = null;
     // camera over his right shoulder, looking where he looks
-    const ads = this.ads && !sprint, eyeH = (pose === 'prone' ? 0.55 : pose === 'crouch' ? 1.35 : 2.05) * (typeof SOLDIER_SCALE !== 'undefined' ? SOLDIER_SCALE / 1.35 : 1);
+    const SK = typeof SOLDIER_SCALE !== 'undefined' ? SOLDIER_SCALE / 1.35 : 1, ads = this.ads && !sprint, eyeH = (pose === 'prone' ? 0.55 : pose === 'crouch' ? 1.35 : 2.05) * SK;
     // hip: close over the right shoulder; aiming: his own eyes, looking down the rifle
-    const narrow = r.cv.clientWidth < r.cv.clientHeight, back = ads ? -0.3 : (narrow ? 3.9 : 3.3) * (this.zoomK || 1), shoulder = ads ? 0.08 : narrow ? 0.62 : 1.0, gh = r.hAt(s.x, s.y);
+    const narrow = r.cv.clientWidth < r.cv.clientHeight, back = ads ? -0.3 : (narrow ? 3.9 : 3.3) * (this.zoomK || 1) * (0.35 + 0.65 * SK), shoulder = ads ? 0.08 : (narrow ? 0.62 : 1.0) * (0.4 + 0.6 * SK), gh = r.hAt(s.x, s.y);
     const cp = Math.cos(this.lookP), dirX = fwx * cp, dirY = fwy * cp, dirZ = -Math.sin(this.lookP);
     let ex = s.x - fwx * back + rgx * shoulder, ey = s.y - fwy * back + rgy * shoulder;
     let ez = gh + eyeH + (ads ? -0.05 : 0.4 + Math.sin(this.lookP) * back * 0.6);
@@ -225,6 +226,16 @@ class PointMan {
       ui.closeDossier();
       if (next) { this.enter(next); } else { ui.flashMsg('The squad is gone.'); this.exit(); }
     }
+  }
+  // a house wall stands between two points (he may pass through the doorway)
+  wallBetween(x0, y0, x1, y1) {
+    const m = this.g.map;
+    for (const [x, y] of [[x0, y0], [x1, y1]]) {
+      const i = m.idx(x, y); if (m.t[i] !== T.BUILDING) continue; const b = m.buildings[m.bid[i]]; if (b.dead) continue;
+      const W = m.wallsOf(b), inA = x0 > W.x0 && x0 < W.x1 && y0 > W.y0 && y0 < W.y1, inB = x1 > W.x0 && x1 < W.x1 && y1 > W.y0 && y1 < W.y1;
+      if (inA !== inB) { const d = m.doorOf(b); if (Math.hypot(x1 - d.x, y1 - d.y) > 0.75 && Math.hypot(x0 - d.x, y0 - d.y) > 0.75) return true; }
+    }
+    return false;
   }
   updateHud(force) {
     const s = this.s; if (!s) return;

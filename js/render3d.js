@@ -2,7 +2,7 @@
 // ---------- 3D renderer: isometric, low warm sun, autumn 1991 ----------
 THREE.ColorManagement.legacyMode = false;
 const PXT = 2; // terrain texture px per metre
-const SOLDIER_SCALE = 1.35;
+const SOLDIER_SCALE = 1.05; // a man of about 1.75 m, beside 2.9 m storeys and 2 m doors
 
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);

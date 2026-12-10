@@ -49,7 +49,7 @@ Object.assign(Renderer.prototype, {
       ctx.fillStyle = 'rgba(12,12,10,.7)'; ctx.fillRect(s[0] - 7, s[1] - 7, 14, 14); ctx.fillStyle = c.medic ? '#8fd16a' : '#e8503c';
       ctx.fillRect(s[0] - 1.6, s[1] - 5, 3.2, 10); ctx.fillRect(s[0] - 5, s[1] - 1.6, 10, 3.2);
       ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(s[0] - 7, s[1] + 8, 14, 2.5); ctx.fillStyle = '#e8503c'; ctx.fillRect(s[0] - 7, s[1] + 8, 14 * k, 2.5);
-      if (c.medic) { ctx.fillStyle = '#8fd16a'; ctx.fillRect(s[0] - 7, s[1] + 11, 14 * clamp(c.care / 6, 0, 1), 2); } }
+      if (c.medic) { ctx.fillStyle = '#8fd16a'; ctx.fillRect(s[0] - 7, s[1] + 11, 14 * clamp(c.care / (c.need || 6), 0, 1), 2); } }
     // engineers at work, and the reach of a selected supply truck
     for (const sq of g.squads) { if (sq.team !== pt || !sq.working || !sq.engTask) continue; const e = sq.engTask, s = this.w2s(e.x, e.y, 1); if (!on(s)) continue;
       ctx.strokeStyle = 'rgba(255,210,120,.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 11, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(e.t / e.dur, 0, 1)); ctx.stroke();

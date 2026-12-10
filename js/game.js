@@ -126,7 +126,7 @@ class Game {
     }
     this.fx.push({ type: 'artyMark', x, y, r: spread, t: 0, life: a.delay + a.rounds * a.interval + 1, team });
     if (team === this.playerTeam) { this.log(`${a.name}: fire mission confirmed${seen ? '' : ' (unobserved, wider spread)'}, ${a.delay}s.`, team); this.sound('radio', x, y, true); }
-    else if (!a.illum && this.visibleArea(x, y, 0)) this.log('Incoming artillery!', 1);
+    else if (!a.illum && this.visibleArea(x, y, this.playerTeam)) this.log('Incoming artillery!', team);
     return true;
   }
   // ---------- vision ----------

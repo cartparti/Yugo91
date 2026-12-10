@@ -272,6 +272,39 @@ class GameMap {
     return range;
   }
   // ---- pathfinding ----
+  // the walls of a building (inset from its cells) and its front door, facing the nearest road or track
+  wallsOf(b) {
+    const k = b.kind === 'house' ? 1.0 : 0.6;
+    return { x0: b.cx * CS + k, y0: b.cy * CS + k, x1: (b.cx + b.w) * CS - k, y1: (b.cy + b.h) * CS - k };
+  }
+  doorOf(b) {
+    if (b.door) return b.door;
+    const W = this.wallsOf(b), sides = [['n', 0, -1], ['s', 0, 1], ['w', -1, 0], ['e', 1, 0]];
+    let best = null, bs = -1e9;
+    for (const [side, nx, ny] of sides) {
+      let sc = 0; const cells = nx ? b.h : b.w;
+      for (let k = 0; k < cells; k++) for (let off = 1; off <= 3; off++) {
+        const cx = nx ? (nx < 0 ? b.cx - off : b.cx + b.w - 1 + off) : b.cx + k, cy = ny ? (ny < 0 ? b.cy - off : b.cy + b.h - 1 + off) : b.cy + k;
+        if (cx < 0 || cy < 0 || cx >= this.gw || cy >= this.gh) { sc -= 2; continue; }
+        const t = this.t[cy * this.gw + cx]; sc += (t === T.ROAD || t === T.TRACK ? 3 : t === T.BUILDING || t === T.WATER ? -3 : 0.2) / off;
+      }
+      sc += (nx ? 0 : 0.5) + (side === 's' ? 0.2 : 0); // long walls and the south face win ties
+      if (sc > bs) { bs = sc; best = [side, nx, ny]; }
+    }
+    const [side, nx, ny] = best, mx = (W.x0 + W.x1) / 2, my = (W.y0 + W.y1) / 2;
+    b.door = { side, nx, ny, x: nx ? (nx < 0 ? W.x0 : W.x1) : mx, y: ny ? (ny < 0 ? W.y0 : W.y1) : my };
+    return b.door;
+  }
+  // firing posts inside, along the walls; those facing (tx, ty) first
+  postsOf(b, tx, ty) {
+    const W = this.wallsOf(b), d = this.doorOf(b), out = [], ins = 0.7;
+    const add = (x, y, nx, ny) => { if (Math.hypot(x - d.x, y - d.y) < 1.2) return; out.push({ x, y, nx, ny }); };
+    for (let x = W.x0 + 1.2; x <= W.x1 - 1.2; x += 2.3) { add(x, W.y0 + ins, 0, -1); add(x, W.y1 - ins, 0, 1); }
+    for (let y = W.y0 + 1.2; y <= W.y1 - 1.2; y += 2.3) { add(W.x0 + ins, y, -1, 0); add(W.x1 - ins, y, 1, 0); }
+    const cx = (W.x0 + W.x1) / 2, cy = (W.y0 + W.y1) / 2, a = Math.atan2(ty - cy, tx - cx), ax = Math.cos(a), ay = Math.sin(a);
+    for (const p of out) p.sc = -(p.nx * ax + p.ny * ay) + Math.hypot(p.x - tx, p.y - ty) * 0.001;
+    return out.sort((p, q) => p.sc - q.sc);
+  }
   passable(x, y, mi) { if (typeof mi === 'string') mi = MOVE_IDX[mi]; return this.inside(x, y) && this.costs[mi][this.idx(x, y)] < Infinity; }
   nearestPassable(i, mi) {
     const c = this.costs[mi]; if (c[i] < Infinity) return i;

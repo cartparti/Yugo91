@@ -305,9 +305,11 @@ Object.assign(Renderer.prototype, {
   updateSeeThrough(dt) {
     const g = this.g, pt = g.playerTeam, U = this.fogU; if (!U || !U.uCuts) return;
     U.uCutCam.value.copy(this.camera.position);
-    if (this.xrayOn === false || this.fpv) { U.uCutN.value = 0; return; }
+    const noCut = this.xrayOn === false || this.fpv; if (noCut) U.uCutN.value = 0;
+    if (this.xrayOn === false) return;
     this.stT = (this.stT || 0) - dt; if (this.stT > 0) return; this.stT = 0.12;
     const pts = [], m = g.map, cx = this.cam.x, cy = this.cam.y;
+    if (!noCut) {
     for (const sq of g.squads) {
       if (sq.team !== pt) continue; let n = 0, sx = 0, sy = 0;
       for (const s of sq.soldiers) if (s.alive) { n++; sx += s.x; sy += s.y; }
@@ -319,16 +321,66 @@ Object.assign(Renderer.prototype, {
     pts.sort((a, b) => a.d - b.d);
     const n = Math.min(8, pts.length); U.uCutN.value = n;
     for (let i = 0; i < n; i++) { const p = pts[i]; U.uCuts.value[i].set(p.x, this.hAt(p.x, p.y), p.y, p.r); }
-    // roofs
+    }
+    // roofs: a house with your men inside opens up to show them at the windows
     const occ = new Set();
-    for (const sq of g.squads) if (sq.team === pt) for (const s of sq.soldiers) if (s.alive) { const i = m.idx(s.x, s.y); if (m.t[i] === T.BUILDING) occ.add(m.bid[i]); }
+    for (const sq of g.squads) if (sq.team === pt) for (const s of sq.soldiers) if (s.alive) { const i = m.idx(s.x, s.y); if (m.t[i] !== T.BUILDING) continue; const b = m.buildings[m.bid[i]], W = m.wallsOf(b); if (s.x > W.x0 - 0.4 && s.x < W.x1 + 0.4 && s.y > W.y0 - 0.4 && s.y < W.y1 + 0.4) occ.add(b.id); }
     if (!this.roofOff) this.roofOff = new Set();
     for (const id of this.roofOff) if (!occ.has(id)) { this.setRoof(id, true); this.roofOff.delete(id); }
     for (const id of occ) if (!this.roofOff.has(id)) { this.setRoof(id, false); this.roofOff.add(id); }
   },
   setRoof(id, vis) {
-    const grp = this.bMeshes && this.bMeshes[id]; if (!grp || !grp.userData) return; const u = grp.userData;
+    const grp = this.bMeshes && this.bMeshes[id]; if (!grp || !grp.userData) return; const u = grp.userData, b = this.m.buildings[id];
+    if (!vis && b && !b.dead && u.gy !== undefined) { // cutaway: floor, low walls, the doorway, a room or two
+      if (!u.inside) u.inside = this.makeInterior(b, u, grp);
+      u.hidden = []; for (const ch of grp.children) if (ch !== u.inside && ch.visible) { ch.visible = false; u.hidden.push(ch); }
+      u.inside.visible = true; (this.floors || (this.floors = new Map())).set(id, u.floorRect); return;
+    }
+    if (u.hidden) { for (const ch of u.hidden) ch.visible = true; u.hidden = null; }
+    if (u.inside) u.inside.visible = false; if (this.floors) this.floors.delete(id);
     if (u.roof) u.roof.visible = vis; if (u.chim) u.chim.visible = vis;
+  },
+  // ground height for a man: the floorboards when he is inside an opened-up house
+  standAt(x, y) {
+    if (this.floors && this.floors.size) for (const f of this.floors.values()) if (x > f.x0 && x < f.x1 && y > f.y0 && y < f.y1) return f.fy;
+    return this.hAt(x, y);
+  },
+  makeInterior(b, u, grp) {
+    const m = this.g.map, W = m.wallsOf(b), dr = m.doorOf(b), g = new THREE.Group(), H = 1.05, TW = 0.28;
+    const cx = (W.x0 + W.x1) / 2, cz = (W.y0 + W.y1) / 2, w = W.x1 - W.x0, d = W.y1 - W.y0;
+    let top = -1e9; for (const [x, z] of [[W.x0, W.y0], [W.x1, W.y0], [W.x0, W.y1], [W.x1, W.y1], [cx, cz]]) top = Math.max(top, this.hAt(x, z));
+    const fy = top + 0.06, low = u.gy - 0.6; u.floorRect = { x0: W.x0, y0: W.y0, x1: W.x1, y1: W.y1, fy };
+    const base = { cream: '#d9cfb3', white: '#e2ded2', yellow: '#d8c48f', pink: '#d4b2a0', brick: '#a6553a', wood: '#6b5641', church: '#ebe6da' }[u.kind] || '#d9cfb3';
+    const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 });
+    const wallM = mat(base), innerM = mat(u.kind === 'brick' ? '#d8cdb6' : '#cbc2ab'), floorM = mat(u.kind === 'wood' ? '#6a5a44' : u.kind === 'church' ? '#8f897d' : '#6f4f36'), capM = mat('#5a4c3c'), furnM = mat('#5b4330'), clothM = mat('#7b6a4a');
+    const box = (bw, bh, bd, x, y, z, M) => { const ms = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), M); ms.position.set(x, y, z); ms.castShadow = ms.receiveShadow = true; g.add(ms); return ms; };
+    box(w, fy - low, d, cx, (fy + low) / 2, cz, floorM);
+    // outer walls, cut at the window sills, with the doorway left open
+    const wall = (x0, z0, x1, z1, M, t, gapAt) => {
+      const hor = Math.abs(z1 - z0) < 1e-3, L = hor ? x1 - x0 : z1 - z0, segs = gapAt === undefined ? [[0, L]] : [[0, gapAt - 0.65], [gapAt + 0.65, L]];
+      for (const [a, c] of segs) { if (c - a < 0.1) continue; const mid = (a + c) / 2, hh = fy + H - low;
+        if (hor) { box(c - a, hh, t, x0 + mid, low + hh / 2, z0, M); box(c - a, 0.05, t + 0.02, x0 + mid, fy + H + 0.02, z0, capM); }
+        else { box(t, hh, c - a, x0, low + hh / 2, z0 + mid, M); box(t + 0.02, 0.05, c - a, x0, fy + H + 0.02, z0 + mid, capM); } }
+    };
+    wall(W.x0, W.y0, W.x1, W.y0, wallM, TW, dr.side === 'n' ? dr.x - W.x0 : undefined);
+    wall(W.x0, W.y1, W.x1, W.y1, wallM, TW, dr.side === 's' ? dr.x - W.x0 : undefined);
+    wall(W.x0, W.y0, W.x0, W.y1, wallM, TW, dr.side === 'w' ? dr.y - W.y0 : undefined);
+    wall(W.x1, W.y0, W.x1, W.y1, wallM, TW, dr.side === 'e' ? dr.y - W.y0 : undefined);
+    if (b.kind === 'house' && Math.max(w, d) > 7) { // a partition with an inner doorway
+      if (w >= d) wall(W.x0 + w * 0.45, W.y0, W.x0 + w * 0.45, W.y1, innerM, 0.14, d * 0.5); else wall(W.x0, W.y0 + d * 0.45, W.x1, W.y0 + d * 0.45, innerM, 0.14, w * 0.5);
+    }
+    // what people left behind
+    if (b.kind === 'house') {
+      const tx = w >= d ? W.x0 + w * 0.72 : cx, tz = w >= d ? cz : W.y0 + d * 0.72;
+      box(1.3, 0.06, 0.8, tx, fy + 0.75, tz, furnM); for (const [ox, oz] of [[-0.55, -0.32], [0.55, -0.32], [-0.55, 0.32], [0.55, 0.32]]) box(0.06, 0.72, 0.06, tx + ox, fy + 0.36, tz + oz, furnM);
+      box(0.6, 0.85, 0.6, W.x0 + 0.65, fy + 0.43, W.y0 + 0.65, mat('#3a3633')); // the stove
+      const bx = w >= d ? W.x0 + w * 0.2 : W.x1 - 1.3, bz = w >= d ? W.y1 - 1.25 : W.y0 + d * 0.2; box(0.95, 0.45, 1.95, bx, fy + 0.23, bz, clothM);
+    } else if (b.kind === 'church') {
+      for (let k = 0; k < Math.floor(d / 1.6) - 2; k++) for (const s of [-1, 1]) box(w * 0.32, 0.45, 0.4, cx + s * w * 0.22, fy + 0.23, W.y0 + 2 + k * 1.6, furnM);
+    } else {
+      for (let k = 0; k < 4; k++) box(1.1, 0.55, 0.55, W.x0 + 1 + (k % 2) * 1.2, fy + 0.28 + Math.floor(k / 2) * 0.55, W.y1 - 1, mat('#b59a52'));
+    }
+    g.visible = false; grp.add(g); return g;
   },
   shadowDirty() { this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); },
   resize() {
@@ -373,7 +425,7 @@ Object.assign(Renderer.prototype, {
       st.pr += ((pose === 'prone' ? 1 : 0) - st.pr) * Math.min(1, dt * (crawl ? 4 : 3.2)); st.cr += ((pose === 'crouch' ? (s.moving ? 0.5 : 1) : 0) * (1 - st.pr) - st.cr) * Math.min(1, dt * 5);
       st.rc = s.flash > 0 ? 1 : Math.max(0, st.rc - dt * 9);
       if (dt > 0) st.face += angDiff(st.face, s.face) * Math.min(1, dt * 9);
-      const h = this.hAt(s.x, s.y);
+      const h = this.standAt(s.x, s.y);
       const hitAge = g.time - s.hitT, stAge = g.time - (s.startleT || -9), flinch = Math.max(hitAge >= 0 && hitAge < 0.35 ? 1 - hitAge / 0.35 : 0, stAge >= 0 && stAge < 0.3 ? (1 - stAge / 0.3) * 0.6 : 0);
       A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 : 0;
       const sc = SC * st.sc, wt = s.w.type;

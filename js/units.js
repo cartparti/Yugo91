@@ -88,7 +88,7 @@ class Squad {
   get live() { return this.soldiers.filter(s => s.alive); }
   ammoK() { let a = 0, n = 0; for (const s of this.soldiers) if (s.alive && s.ammo0 && s.ammo0 !== Infinity) { a += s.ammo / s.ammo0; n++; } return n ? a / n : 1; }
   hasAT() { return this.soldiers.some(s => s.alive && s.at && s.atAmmo > 0); }
-  order(x, y, mode) {
+  order(x, y, mode) { this.garrison = null;
     if (this.state === 'broken' || (this.pmS && this.pmS.alive)) return;
     const p = G.map.findPath(this.anchor.x, this.anchor.y, x, y, 'foot');
     if (!p.length) return;
@@ -238,6 +238,12 @@ class Squad {
     this.coverA = Math.atan2(th.y - this.anchor.y, th.x - this.anchor.x);
     const perp = this.coverA + Math.PI / 2, foe = this.targets.length ? this.targets[0].u : null, R = real ? 5 : 4;
     const acx = Math.floor(this.anchor.x / CS), acy = Math.floor(this.anchor.y / CS);
+    const ai = map.idx(this.anchor.x, this.anchor.y), hb = map.t[ai] === T.BUILDING ? map.buildings[map.bid[ai]] : null;
+    if (hb && !hb.dead) {
+      const posts = map.postsOf(hb, th.x, th.y); this.garrison = hb.id;
+      live = live.filter((s, i) => { const p = posts[i]; if (!p) return true; s.tx = p.x + rand(-0.15, 0.15); s.ty = p.y + rand(-0.15, 0.15); s.hold = null; used.push(p); return false; });
+      if (!live.length) return;
+    } else this.garrison = null;
     live.forEach((s, i) => {
       const o = (i - (n - 1) / 2) * 4.5, bx = this.anchor.x + Math.cos(perp) * o, by = this.anchor.y + Math.sin(perp) * o;
       const cands = [];
@@ -284,9 +290,14 @@ class Squad {
     s.fear = Math.max(0, s.fear - dt * (5 + 5 * s.courage) * (this.sup < 30 ? 1.6 : 0.5));
     let tx = s.tx, ty = s.ty, evading = false;
     if (s.evade) { if (now >= s.evade.t1) s.evade = null; else if (now >= s.evade.t0) { tx = s.evade.x; ty = s.evade.y; evading = true; } }
-    if (s.task && !evading) { if (s.task.done) { s.task = null; s.treat = false; } else { tx = s.task.x + 0.7; ty = s.task.y; evading = true; } }
+    if (s.task && !evading) { if (s.task.done) { s.task = null; s.treat = false; s.drag = false; } else { const T = s.task; if (T.hx !== undefined && T.medic === s) { tx = T.hx; ty = T.hy; } else { tx = T.x + 0.7; ty = T.y; } evading = true; } }
+    // into and out of a house by its door, not through the wall
+    { const ti = map.idx(tx, ty), si = map.idx(s.x, s.y);
+      for (const i of ti === si ? [] : [ti, si]) { if (map.t[i] !== T.BUILDING) continue; const b = map.buildings[map.bid[i]]; if (b.dead) continue;
+        const W = map.wallsOf(b), inT = tx > W.x0 && tx < W.x1 && ty > W.y0 && ty < W.y1, inS = s.x > W.x0 && s.x < W.x1 && s.y > W.y0 && s.y < W.y1;
+        if (inT !== inS) { const dr = map.doorOf(b); if (Math.hypot(s.x - dr.x, s.y - dr.y) > 1.0) { const o = inS ? -0.3 : 0.3; tx = dr.x + dr.nx * o; ty = dr.y + dr.ny * o; } break; } } }
     // settled men fidget: shuffle to a better spot, shift their weight
-    if (!moving && !evading) { s.idleT -= dt; if (s.idleT <= 0) { s.idleT = rand(5, 14); if (!near && RNG() < 0.5) { const nx = s.tx + rand(-1.4, 1.4), ny = s.ty + rand(-1.4, 1.4); if (map.passable(nx, ny, 'foot') && TP[map.typeAt(nx, ny)].cover <= TP[map.typeAt(s.tx, s.ty)].cover + 0.05) { s.tx = nx; s.ty = ny; tx = nx; ty = ny; } } } }
+    if (!moving && !evading) { s.idleT -= dt; if (s.idleT <= 0) { s.idleT = rand(5, 14); if (!near && RNG() < 0.5 && this.garrison == null) { const nx = s.tx + rand(-1.4, 1.4), ny = s.ty + rand(-1.4, 1.4); if (map.passable(nx, ny, 'foot') && TP[map.typeAt(nx, ny)].cover <= TP[map.typeAt(s.tx, s.ty)].cover + 0.05) { s.tx = nx; s.ty = ny; tx = nx; ty = ny; } } } }
     let d = dist(s.x, s.y, tx, ty);
     // how well is he covered against the threat right now (also shown on the HUD)
     s.covT = (s.covT || 0) - dt;
@@ -330,9 +341,11 @@ class Squad {
     }
     if (s.duck) s.pose = 'prone';
     if (s.treat && s.task) { s.pose = 'crouch'; s.moving = false; }
+    if (s.drag && s.task) { s.pose = 'crouch'; s.run = false; }
     if (s.moving) {
       s.run = evading || s.dash || this.mode === 'fast' || this.state === 'broken' || (moving && d > 9 && s.pose !== 'prone');
-      const base = s.run ? 5.6 : 3.4, c = map.costs[0][map.idx(s.x, s.y)];
+      if (s.drag && s.task) s.run = false;
+      const base = s.drag && s.task ? 1.2 : s.run ? 5.6 : 3.4, c = map.costs[0][map.idx(s.x, s.y)];
       const sp = base * (evading || s.dash ? 1 : speedMult) * s.fit * (wounded ? 0.72 : 1) / Math.min(c === Infinity ? 1 : c, 4) * (d > 8 && !s.run ? 1.2 : 1);
       const step = Math.min(d, sp * dt);
       let nx = s.x + (tx - s.x) / d * step, ny = s.y + (ty - s.y) / d * step;
