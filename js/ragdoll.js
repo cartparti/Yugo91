@@ -9,6 +9,8 @@ const RJ_RAD = [0.13, 0.13, 0.11, 0.08, 0.07, 0.06, 0.08, 0.07, 0.06, 0.07, 0.05
 const RAG_SEG = [[0, 3], [0, 6], [3, 6], [3, 4], [4, 5], [6, 7], [7, 8], [0, 1], [1, 2], [1, 9], [1, 12], [9, 12], [9, 10], [10, 11], [12, 13], [13, 14],
   [3, 1], [6, 1], [3, 9], [6, 12], [3, 12], [6, 9], [0, 9], [0, 12], [2, 9], [2, 12], [15, 16]];
 const RAG_MIN = [[3, 5, 0.42], [6, 8, 0.42], [9, 11, 0.16], [12, 14, 0.2], [0, 2, 0.5], [2, 4, 0.5], [2, 7, 0.5], [5, 8, 0.12], [4, 7, 0.1], [11, 2, 0.12], [14, 2, 0.12]];
+// how much of the standing pose each joint holds while the muscles let go: ankles none (they stay planted), knees little
+const RAG_TONE = [0, 0.09, 0.08, 0.03, 0.012, 0, 0.03, 0.012, 0, 0.06, 0.03, 0.02, 0.06, 0.03, 0.02, 0.02, 0.02];
 // parts: [origin joint, axis from, axis to, side from, side to]
 const RAG_PART = [[0, 0, 1, 6, 3], [1, 0, 1, 9, 12], [1, 1, 2, 9, 12], [3, 3, 4, 6, 3], [4, 4, 5, 6, 3], [6, 6, 7, 6, 3], [7, 7, 8, 6, 3], [9, 9, 10, 9, 12], [10, 10, 11, 9, 12], [12, 12, 13, 9, 12], [13, 13, 14, 9, 12]];
 
@@ -44,6 +46,23 @@ class Ragdoll {
     this.mins = RAG_MIN.map(([a, b, k]) => [a, b, this.restD(a, b) * k + (k < 0.2 ? 0.25 * sc : 0), 1]);
     this.t = 0; this.calm = 0; this.sleep = false; this.hidden = 0; this.wr = 0; this.wrT = 0; this.seed = Math.random() * 10;
     this.cache = new Float32Array(11 * 16); this.wcache = new Float32Array(16); this.acc = 0;
+    this.face = face; this.rel = new Float32Array(51); for (let i = 0; i < 51; i++) this.rel[i] = this.p[i] - this.p[i % 3];
+    this.toneK = 0; this.toneT = 0; this.limits = true;
+    const f = this.fwd(0, 1, 9, 12); this.fs = (f[0] * cf + f[2] * sf) < 0 ? -1 : 1;
+  }
+  // the way the chest faces, from the spine and the line of the shoulders (or hips)
+  fwd(a, b, l, r) {
+    const p = this.p, ux = p[b * 3] - p[a * 3], uy = p[b * 3 + 1] - p[a * 3 + 1], uz = p[b * 3 + 2] - p[a * 3 + 2], hx = p[r * 3] - p[l * 3], hy = p[r * 3 + 1] - p[l * 3 + 1], hz = p[r * 3 + 2] - p[l * 3 + 2];
+    const fx = uy * hz - uz * hy, fy = uz * hx - ux * hz, fz = ux * hy - uy * hx, n = Math.hypot(fx, fy, fz) || 1, k = (this.fs || 1) / n;
+    return [fx * k, fy * k, fz * k];
+  }
+  // knees only bend forward and elbows only back: keeps a falling man from folding like a puppet
+  hinge(a, b, c, f, sign) {
+    const p = this.p, A = a * 3, B = b * 3, C = c * 3, mx = (p[A] + p[C]) / 2, my = (p[A + 1] + p[C + 1]) / 2, mz = (p[A + 2] + p[C + 2]) / 2;
+    const d = ((p[B] - mx) * f[0] + (p[B + 1] - my) * f[1] + (p[B + 2] - mz) * f[2]) * sign, lim = 0.015 * this.sc;
+    if (d >= lim) return; const k = (lim - d) * sign;
+    p[B] += f[0] * k; p[B + 1] += f[1] * k; p[B + 2] += f[2] * k;
+    p[A] -= f[0] * k * 0.25; p[A + 1] -= f[1] * k * 0.25; p[A + 2] -= f[2] * k * 0.25; p[C] -= f[0] * k * 0.25; p[C + 1] -= f[1] * k * 0.25; p[C + 2] -= f[2] * k * 0.25;
   }
   restD(a, b) { const A = RJ_REST[a], B = RJ_REST[b]; return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]) * this.sc; }
   kick(j, vx, vy, vz) { const k = 1 / 60; this.o[j * 3] -= vx * k; this.o[j * 3 + 1] -= vy * k; this.o[j * 3 + 2] -= vz * k; }
@@ -60,9 +79,17 @@ class Ragdoll {
       up(2, w * 1.2 * Math.max(0, Math.sin(t * 0.9))); o[3] += Math.sin(t * 0.7) * w * 0.004; o[5] -= Math.cos(t * 0.6) * w * 0.004;
     }
     for (let j = 0; j < n; j++) { const i = j * 3; const vx = (p[i] - o[i]) * 0.995, vy = (p[i + 1] - o[i + 1]) * 0.995, vz = (p[i + 2] - o[i + 2]) * 0.995; o[i] = p[i]; o[i + 1] = p[i + 1]; o[i + 2] = p[i + 2]; p[i] += vx; p[i + 1] += vy + g; p[i + 2] += vz; }
+    // the last of his muscle tone: the trunk stays over the hips a moment while the knees give, then everything goes slack
+    if (this.t < this.toneT) {
+      const k = this.toneK * Math.pow(1 - this.t / this.toneT, 1.5), W = RAG_TONE;
+      for (let j = 1; j < n; j++) { const w = W[j] * k; if (!w) continue; const i = j * 3; p[i] += (p[0] + this.rel[i] - p[i]) * w; p[i + 1] += (p[1] + this.rel[i + 1] - p[i + 1]) * w; p[i + 2] += (p[2] + this.rel[i + 2] - p[i + 2]) * w; }
+    }
     for (let it = 0; it < 8; it++) {
       for (const c of this.cons) { if (!c[3]) continue; const a = c[0] * 3, b = c[1] * 3, dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, k = (d - c[2]) / d * 0.5; p[a] += dx * k; p[a + 1] += dy * k; p[a + 2] += dz * k; p[b] -= dx * k; p[b + 1] -= dy * k; p[b + 2] -= dz * k; }
       for (const c of this.mins) { if (!c[3]) continue; const a = c[0] * 3, b = c[1] * 3, dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6; if (d >= c[2]) continue; const k = (d - c[2]) / d * 0.5; p[a] += dx * k; p[a + 1] += dy * k; p[a + 2] += dz * k; p[b] -= dx * k; p[b + 1] -= dy * k; p[b + 2] -= dz * k; }
+      if (this.limits && (it & 1)) { const fh = this.fwd(0, 1, 6, 3), ft = this.fwd(0, 1, 9, 12);
+        if (!(this.hidden & 24)) this.hinge(3, 4, 5, fh, 1); if (!(this.hidden & 96)) this.hinge(6, 7, 8, fh, 1);
+        this.hinge(9, 10, 11, ft, -1); this.hinge(12, 13, 14, ft, -1); }
       for (let j = 0; j < n; j++) { const i = j * 3 + 1; if (p[i] < this.gh[j]) p[i] = this.gh[j]; }
     }
     let e = 0;
@@ -123,12 +150,25 @@ Object.assign(Renderer.prototype, {
       rd.kick(2, rand(-3, 3) * k, 0, rand(-3, 3) * k); rd.kick(5, rand(-4, 4) * k, rand(0, 3), rand(-4, 4) * k); rd.kick(14, rand(-4, 4) * k, rand(0, 3), rand(-4, 4) * k);
     } else if (b.crush) { rd.kickAll(0, -3, 0);
     } else if (stag) { // stumbles, sinks to the knees, pitches forward
-      rd.kick(1, Math.cos(face) * 2.4, -0.5, Math.sin(face) * 2.4); rd.kick(2, Math.cos(face) * 2.8, 0, Math.sin(face) * 2.8);
+      rd.kick(1, Math.cos(face) * 1.4, -0.3, Math.sin(face) * 1.4); rd.kick(2, Math.cos(face) * 1.6, 0, Math.sin(face) * 1.6); rd.toneK = 0.3; rd.toneT = 0.5;
     } else {
-      const head = b.site === 'head' || b.site === 'neck', f = head ? rand(1.2, 2.4) : rand(2.2, 4.2);
-      if (head) { rd.kick(2, hx * f * 1.8, 0.4, hz * f * 1.8); rd.kick(1, hx * f * 0.5, 0, hz * f * 0.5); rd.kick(4, Math.cos(face) * 1.2, 0, Math.sin(face) * 1.2); rd.kick(7, Math.cos(face) * 1.2, 0, Math.sin(face) * 1.2); } // drops where he stands
-      else { for (const j of [1, 9, 12]) rd.kick(j, hx * f, rand(0, 0.8), hz * f); rd.kick(2, hx * f * 1.15, 0.3, hz * f * 1.15); rd.kick(rand() < 0.5 ? 4 : 7, Math.cos(face) * 1.5, 0, Math.sin(face) * 1.5); }
-      rd.kickAll(rand(-0.5, 0.5), 0, rand(-0.5, 0.5));
+      // a bullet does not throw a man: he flinches from the hit, his knees go and he drops, usually forward or twisting aside
+      const site = b.site || '', head = site === 'head' || site === 'neck', leg = /leg|pelvis/.test(site), arm = /arm/.test(site);
+      const fx = Math.cos(face), fz = Math.sin(face), lx = -fz, lz = fx, side = Math.random() < 0.5 ? -1 : 1, prone = a0 && a0.pr > 0.5;
+      const knees = (v, dn) => { rd.kick(4, fx * v, -dn, fz * v); rd.kick(7, fx * v * rand(0.7, 1.2), -dn, fz * v * rand(0.7, 1.2)); };
+      if (prone) { rd.kick(2, hx * 0.5, 0.2, hz * 0.5); rd.toneK = 0.2; rd.toneT = 0.3; }
+      else if (head) { // everything stops at once: he folds straight down where he stands
+        rd.kick(2, hx * rand(1.0, 1.8), 0.2, hz * rand(1.0, 1.8)); knees(rand(0.8, 1.4), 0.6); rd.toneK = 0.06; rd.toneT = 0.25;
+      } else if (leg) { // the leg goes from under him and he spills sideways
+        const j = /left/.test(site) ? 4 : 7; rd.kick(j, -fx * 0.6 + lx * side * 0.8, -1.2, -fz * 0.6 + lz * side * 0.8);
+        rd.kick(1, lx * side * 1.1 + hx * 0.3, 0, lz * side * 1.1 + hz * 0.3); rd.kick(2, lx * side * 1.3, 0, lz * side * 1.3); rd.toneK = 0.5; rd.toneT = 0.7;
+      } else { // body or arm: the hit side twists back, the knees buckle, he sinks and pitches over
+        const f = rand(0.5, 1.1) * (arm ? 0.6 : 1), sh = /left/.test(site) ? 9 : /right/.test(site) ? 12 : (Math.random() < 0.5 ? 9 : 12), other = sh === 9 ? 12 : 9;
+        rd.kick(sh, hx * f * 1.6, 0.1, hz * f * 1.6); rd.kick(other, -hx * f * 0.4, 0, -hz * f * 0.4); rd.kick(1, hx * f * 0.7, 0, hz * f * 0.7);
+        knees(rand(0.6, 1.3), rand(0.3, 0.8)); rd.kick(2, fx * rand(0.3, 1.0), 0, fz * rand(0.3, 1.0));
+        rd.toneK = rand(0.45, 0.75); rd.toneT = rand(0.6, 1.1);
+      }
+      rd.kickAll(rand(-0.25, 0.25), 0, rand(-0.25, 0.25));
     }
     // the weapon leaves his hands
     rd.kick(15, rand(-2, 2), rand(0.5, 2.5), rand(-2, 2)); rd.kick(16, rand(-2.5, 2.5), rand(0.5, 3), rand(-2.5, 2.5));
@@ -160,6 +200,9 @@ Object.assign(Renderer.prototype, {
   },
   drawRagdoll(b, st, dt) {
     const rd = st.rag; if (b.drag) this.dragRagdoll(b, rd);
+    // the wounded are not still: he stirs, draws a knee up, reaches for the wound
+    if (b.s && b.s.p && b.s.p.down && !b.drag && this.goreLevel() !== 'off') { if (rd.sleep || rd.t > rd.wrT - 1) { st.stir = (st.stir || rand(2, 6)) - dt; if (st.stir <= 0) { st.stir = rand(3, 8); rd.sleep = false; rd.calm = 0; rd.t = 0; rd.toneT = 0; rd.wr = rand(0.25, 0.5); rd.wrT = rand(2, 4); } } }
+    this.bleedBody(b, st, rd, dt);
     if (!rd.sleep) { rd.update(dt); if (rd.sleep) this.ragSettled(b, st); }
     else if (!st.pooled && this.goreLevel() !== 'off') this.ragSettled(b, st);
     if (!rd.sleep && this.g.time - b.t > 1.2 && !st.pooledEarly && this.goreLevel() !== 'off') { st.pooledEarly = true; }

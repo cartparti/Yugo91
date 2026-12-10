@@ -141,8 +141,12 @@ class Game {
   }
   updateVision() {
     const map = this.map, wx = this.wx;
+    // every man looks for himself: a squad spots from each soldier's own eyes, not from its centre,
+    // so the men on the edge of a wood see what the enemy on the edge of the next wood sees
     const observers = [[], []];
-    for (const u of this.units) if (u.alive) observers[u.team].push(u);
+    for (const u of this.units) { if (!u.alive) continue;
+      if (u.kind === 'veh') observers[u.team].push(u);
+      else for (const s of u.soldiers) if (s.alive) observers[u.team].push({ x: s.x, y: s.y, sight: u.sight, kind: 'sold', s }); }
     for (const u of this.units) {
       if (!u.alive) continue;
       const other = 1 - u.team;
@@ -158,6 +162,8 @@ class Game {
           const conceal = TP[map.typeAt(s.x, s.y)].conceal * u.stealth * (s.reveal > 0 ? 3 : 1) * (s.moving ? 1.25 : 1) * (u.state !== 'ok' ? 0.8 : 1), lk = wx.sightAt(s.x, s.y) * (wx.night && s.reveal > 0 ? 1.8 : 1);
           let v = false;
           for (const o of observers[other]) { const d = dist(o.x, o.y, s.x, s.y); if (d < 40 * Math.max(lk, 0.6) || (d < o.sight * Math.min(conceal, 1.8) * lk && map.los(o.x, o.y, o.kind === 'veh' ? 2.4 : 1.6, s.x, s.y, 1.4))) { v = true; break; } }
+          // the man he is shooting at sees the muzzle flash, if he can see back at all
+          if (!v && s.reveal > 0 && s.shotAt && s.shotAt.alive && s.shotAt.team !== u.team && dist(s.x, s.y, s.shotAt.x, s.shotAt.y) < 700 && map.los(s.shotAt.x, s.shotAt.y, 1.6, s.x, s.y, 1.4)) v = true;
           s._vis = s._vis || [false, false]; s._vis[other] = v; any = any || v;
         }
         u._vis = u._vis || [false, false]; u._vis[other] = any;

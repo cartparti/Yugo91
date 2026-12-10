@@ -426,11 +426,13 @@ Object.assign(Renderer.prototype, {
       st.rc = s.flash > 0 ? 1 : Math.max(0, st.rc - dt * 9);
       if (dt > 0) st.face += angDiff(st.face, s.face) * Math.min(1, dt * 9);
       const h = this.standAt(s.x, s.y);
+      if (this.dripLiving) this.dripLiving(s, st, dt);
       const hitAge = g.time - s.hitT, stAge = g.time - (s.startleT || -9), flinch = Math.max(hitAge >= 0 && hitAge < 0.35 ? 1 - hitAge / 0.35 : 0, stAge >= 0 && stAge < 0.3 ? (1 - stAge / 0.3) * 0.6 : 0);
       A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 : 0;
       const sc = SC * st.sc, wt = s.w.type;
       cw.push('body', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (sq.team === pt && this.xrayOn !== false && !(this.fpv && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 12)) cw.pushX(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      else if (sq.team !== pt && this.xrayOn !== false && cw.pushXE) cw.pushXE(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       cw.push(st.gun, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (s.at && st.atk) cw.push(st.atk, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (s.role === 'Squad leader') cw.push('radio', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);

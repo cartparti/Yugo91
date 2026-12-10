@@ -515,14 +515,21 @@ class SoldierCrowd {
     soldierMaterial(xm, uTime, true); xm.customProgramCacheKey = () => 'soldier-x';
     const xim = new THREE.InstancedMesh(xg, xm, XN); xim.count = 0; xim.frustumCulled = false; xim.renderOrder = 1; xim.visible = false;
     scene.add(xim); this.xray = { im: xim, n: XN, c: 0, A: xg.attributes };
+    // spotted enemies hidden behind trees and walls show through in red
+    const eg = new THREE.BufferGeometry(); eg.index = bg.index;
+    for (const [a, at] of Object.entries(xg.attributes)) eg.setAttribute(a, at.isInstancedBufferAttribute ? new THREE.InstancedBufferAttribute(new Float32Array(at.array.length), at.itemSize).setUsage(THREE.DynamicDrawUsage) : at);
+    const em = xm.clone(); em.color = new THREE.Color(0xff5a40); soldierMaterial(em, uTime, true); em.customProgramCacheKey = () => 'soldier-xe';
+    const eim = new THREE.InstancedMesh(eg, em, XN); eim.count = 0; eim.frustumCulled = false; eim.renderOrder = 1; eim.visible = false;
+    scene.add(eim); this.xrayE = { im: eim, n: XN, c: 0, A: eg.attributes };
   }
+  pushXE(x, h, y, face, sc, A, B, C, col, helm, K) { const x0 = this.xray; this.xray = this.xrayE; this.pushX(x, h, y, face, sc, A, B, C, col, helm, K); this.xray = x0; }
   pushX(x, h, y, face, sc, A, B, C, col, helm, K) {
     const m = this.xray; if (!m || m.c >= m.n) return; const i = m.c++;
     this.Q.setFromAxisAngle(this.Y, -face); this.V.set(x, h, y); this.S.set(sc, sc, sc);
     m.im.setMatrixAt(i, this.M.compose(this.V, this.Q, this.S));
     this.attrs(m, i, A, B, C, col, helm, K);
   }
-  begin() { for (const k in this.meshes) this.meshes[k].c = 0; if (this.xray) this.xray.c = 0; }
+  begin() { for (const k in this.meshes) this.meshes[k].c = 0; if (this.xray) this.xray.c = 0; if (this.xrayE) this.xrayE.c = 0; }
   push(kind, x, h, y, face, sc, A, B, C, col, helm, K) {
     const m = this.meshes[kind]; if (!m || m.c >= m.n) return; const i = m.c++;
     this.Q.setFromAxisAngle(this.Y, -face); this.V.set(x, h, y); this.S.set(sc, sc, sc);
@@ -540,7 +547,7 @@ class SoldierCrowd {
     a.aHelm.array[i * 3] = helm.r; a.aHelm.array[i * 3 + 1] = helm.g; a.aHelm.array[i * 3 + 2] = helm.b;
   }
   end() {
-    const all = Object.values(this.meshes); if (this.xray) all.push(this.xray);
+    const all = Object.values(this.meshes); if (this.xray) all.push(this.xray); if (this.xrayE) all.push(this.xrayE);
     for (const m of all) { m.im.count = m.c; m.im.visible = m.c > 0; if (!m.c) continue;
       m.im.instanceMatrix.needsUpdate = true;
       for (const a of ['aA', 'aB', 'aC', 'aK', 'aCol', 'aHelm']) { const at = m.A[a]; at.needsUpdate = true; at.updateRange.offset = 0; at.updateRange.count = m.c * at.itemSize; }

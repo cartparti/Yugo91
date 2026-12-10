@@ -92,11 +92,11 @@ Object.assign(Renderer.prototype, {
       const aa = f.blast ? Math.random() * TAU : a + gauss() * 0.35, sp = rand(2.5, f.blast ? 11 : 8);
       this.gp.push({ x: f.x, y: f.y, z, vx: Math.cos(aa) * sp, vy: Math.sin(aa) * sp, vz: rand(0.5, 4.5), t: 0, life: 2, s0: rand(0.05, 0.11), s1: 0.05, frame: 0, a0: 1, grav: 9.8, drag: 0.4, drop: Math.random() < 0.4 });
     }
-    for (let i = 0; i < (f.blast ? 5 : head ? 4 : heavy ? 3 : 2); i++) this.gp.push({ x: f.x + Math.cos(a) * 0.3, y: f.y + Math.sin(a) * 0.3, z, vx: Math.cos(a) * rand(0.8, 2.2), vy: Math.sin(a) * rand(0.8, 2.2), vz: rand(0, 0.6), t: 0, life: rand(0.45, 0.9), s0: 0.25, s1: (f.blast ? 2.6 : head ? 1.8 : 1.2) * rand(0.7, 1.2), frame: 1, a0: head ? 0.9 : 0.7, drag: 2.4, mist: true, rot: Math.random() * TAU });
-    if (heavy || f.blast) this.gp.push({ x: f.x, y: f.y, z, vx: Math.cos(a) * 5, vy: Math.sin(a) * 5, vz: 1.5, t: 0, life: 0.25, s0: 0.5, s1: 1.4, frame: 2, a0: 0.9, drag: 1, rot: 0, streak: a });
+    for (let i = 0; i < (f.blast ? 5 : head ? 4 : heavy ? 3 : 2); i++) this.gp.push({ x: f.x + Math.cos(a) * 0.3, y: f.y + Math.sin(a) * 0.3, z, vx: Math.cos(a) * rand(0.8, 2.2), vy: Math.sin(a) * rand(0.8, 2.2), vz: rand(0, 0.6), t: 0, life: rand(0.45, 0.9), s0: 0.25, s1: (f.blast ? 2.0 : head ? 0.95 : 0.6) * rand(0.7, 1.2), frame: 1, a0: head ? 0.9 : 0.7, drag: 2.4, mist: true, rot: Math.random() * TAU });
+    if (heavy || f.blast) this.gp.push({ x: f.x, y: f.y, z, vx: Math.cos(a) * 5, vy: Math.sin(a) * 5, vz: 1.5, t: 0, life: 0.2, s0: 0.3, s1: 0.75, frame: 2, a0: 0.9, drag: 1, rot: 0, streak: a });
     // ground: splat at the feet and a spray thrown behind the wound
     this.addDecal(f.x + rand(-0.3, 0.3), f.y + rand(-0.3, 0.3), 0, Math.random() * TAU, 0.2, heavy ? rand(0.7, 1.1) : rand(0.4, 0.65), 0.5);
-    if (!f.blast) { const dd = rand(1.0, 2.2); this.addDecal(f.x + Math.cos(a) * dd, f.y + Math.sin(a) * dd, 1, a, 0.3, heavy ? rand(1.8, 2.8) : rand(1.1, 1.7), 0.15); }
+    if (!f.blast) { const dd = rand(0.6, 1.4); this.addDecal(f.x + Math.cos(a) * dd, f.y + Math.sin(a) * dd, Math.random() < 0.5 ? 1 : 0, a, 0.2, heavy ? rand(0.7, 1.1) : rand(0.45, 0.7), 0.15); }
     else for (let k = 0; k < 3; k++) { const aa = Math.random() * TAU, dd = rand(0.5, 2.5); this.addDecal(f.x + Math.cos(aa) * dd, f.y + Math.sin(aa) * dd, k ? 0 : 1, aa, 0.3, rand(0.8, 1.8), 0.2); }
   },
   spawnGib(x, y, z, a, sp, scale, col, limb) {
@@ -140,6 +140,49 @@ Object.assign(Renderer.prototype, {
       if (Math.random() < 0.38) { st.wr = rand(0.6, 1); st.wrT = rand(10, 30); }
     }
     st.poolS = poolS * (st.mask ? 1.25 : 1);
+  },
+  // a body keeps bleeding: a cut artery pumps in spurts until the heart stops, other wounds seep into a spreading pool;
+  // the wounded go on bleeding until they are patched up, and a man dragged to cover leaves a smear behind him
+  bleedBody(b, st, rd, dt) {
+    if (dt <= 0 || st.gone || b.evac || this.goreLevel() === 'off' || b.civ && !b.s) return;
+    if (Math.abs(b.x - this.cam.x) > 260 || Math.abs(b.y - this.cam.y) > 260) return;
+    const site = b.site || '', down = !!(b.s && b.s.p && b.s.p.down), age = this.g.time - b.t;
+    if (st.wj === undefined) {
+      st.wj = /head/.test(site) ? 2 : /neck/.test(site) ? 1 : /chest/.test(site) ? 1 : /abdomen|pelvis/.test(site) ? 0 : /left arm/.test(site) ? 10 : /right arm/.test(site) ? 13 : /left leg/.test(site) ? 4 : /right leg/.test(site) ? 7 : 1;
+      st.art = /neck/.test(site) ? 0.9 : /leg|pelvis/.test(site) ? 0.35 : /arm/.test(site) ? 0.2 : b.br > 0 && st.mask ? 1 : 0.06;
+      st.art = Math.random() < st.art; st.hr = rand(1.5, 2.1); st.beat = 0; st.ooze = rand(0.6, 1.4); st.pools = 0; st.poolT = rand(6, 10);
+      st.artEnd = down ? 1e9 : rand(5, 12); // a heart beats on for a few seconds after a fatal wound
+    }
+    if (age > 600) return;
+    const [jx, jy, jz] = rd.joint(st.wj), h = this.hAt(jx, jz);
+    // arterial: pulses that weaken as the pressure falls
+    if (st.art && (down || age < st.artEnd)) {
+      const pr = down ? clamp(1 - age / 160, 0.25, 1) : 1 - age / st.artEnd;
+      st.beat -= dt * st.hr * (down ? 1.15 : 1 - age / st.artEnd * 0.5);
+      if (st.beat <= 0) { st.beat = 1;
+        const a = Math.random() * TAU, sp = 1.2 + pr * 2.8;
+        for (let i = 0; i < 3 + Math.round(pr * 5); i++) { const aa = a + gauss() * 0.3, v = sp * rand(0.6, 1.1); this.gp.push({ x: jx, y: jz, z: jy + 0.05, vx: Math.cos(aa) * v, vy: Math.sin(aa) * v, vz: rand(0.8, 2.2) * (0.5 + pr), t: 0, life: 1.6, s0: rand(0.04, 0.08), s1: 0.03, frame: 0, a0: 1, grav: 9.8, drag: 0.6, drop: Math.random() < 0.6 }); }
+        this.addDecal(jx + Math.cos(a) * sp * 0.25, jz + Math.sin(a) * sp * 0.25, 0, a, 0.1, 0.25 + pr * 0.3, 0.2);
+      }
+    }
+    // seeping: drips at the wound, and the pool under him widens
+    st.ooze -= dt; if (st.ooze <= 0 && (down || age < 90)) { st.ooze = down ? rand(0.8, 1.6) : rand(1.5, 3.5) * (1 + age / 30);
+      this.gp.push({ x: jx + rand(-0.05, 0.05), y: jz + rand(-0.05, 0.05), z: jy, vx: 0, vy: 0, vz: -0.2, t: 0, life: 1, s0: 0.05, s1: 0.03, frame: 0, a0: 1, grav: 9.8, drop: Math.random() < 0.35 }); }
+    if (st.pooled || down) { st.poolT -= dt; if (st.poolT <= 0 && st.pools < (down ? 3 : 1) && rd.sleep !== undefined) { st.poolT = rand(8, 14); st.pools++;
+      this.addDecal(jx + rand(-0.15, 0.15), jz + rand(-0.15, 0.15), 2, Math.random() * TAU, 0.3, (st.poolS || 1.2) * (0.5 + st.pools * 0.12) * (st.art ? 1.2 : 1), rand(15, 30)); } }
+    // dragged: a smear along the ground behind him
+    if (b.drag) { const [px, , pz] = rd.joint(0);
+      if (st.dgx === undefined) { st.dgx = px; st.dgy = pz; }
+      const d = dist(px, pz, st.dgx, st.dgy); if (d > 0.45) { this.addDecal((px + st.dgx) / 2, (pz + st.dgy) / 2, 3, Math.atan2(pz - st.dgy, px - st.dgx), 0.2, d + 0.35, 0.2); st.dgx = px; st.dgy = pz; } }
+    else st.dgx = undefined;
+  },
+  // walking wounded leave drops of blood where they go
+  dripLiving(s, st, dt) {
+    if (dt <= 0 || s.hp > 65 || this.goreLevel() === 'off') return;
+    st.drip = (st.drip || 0) - dt * (s.moving ? 1.6 : 0.5) * (1.4 - s.hp / 65);
+    if (st.drip > 0) return; st.drip = rand(0.5, 1.1);
+    if (Math.abs(s.x - this.cam.x) > 200 || Math.abs(s.y - this.cam.y) > 200) return;
+    this.addDecal(s.x + rand(-0.25, 0.25), s.y + rand(-0.25, 0.25), Math.random() < 0.7 ? 0 : 3, Math.random() * TAU, 0.05, rand(0.1, 0.24), 0.1);
   },
   goreUpdate(dt) {
     if (!this.bloodB) return;

@@ -431,7 +431,7 @@ class Squad {
   fireSmall(s, t, moving) {
     const w = s.w; s.cd = w.rof * rand(0.85, 1.25) * (s.ammo < s.ammo0 * 0.25 ? 1.7 : 1); s.ammo = Math.max(0, s.ammo - (w.burst || 1));
     const d = dist(s.x, s.y, t.x, t.y);
-    s.face = Math.atan2(t.y - s.y, t.x - s.x); s.reveal = 2.5; s.flash = 0.08; s.lastShot = G.time;
+    s.face = Math.atan2(t.y - s.y, t.x - s.x); s.reveal = 2.5; s.flash = 0.08; s.lastShot = G.time; s.shotAt = t.kind === 'sold' ? t : null;
     const fall = 1 - Math.pow(d / w.range, 1.5) * 0.8;
     let mult = this.state === 'pinned' ? 0.3 : this.state === 'suppressed' ? 0.6 : 1;
     if (moving) mult *= 0.45;
