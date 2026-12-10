@@ -542,6 +542,12 @@ class Renderer {
     const tt = (o.y - 0) / -d.y; return [o.x + d.x * tt, o.z + d.z * tt];
   }
   // ---------- 2D overlay: markers, paths, rings ----------
+  // your men know an enemy fire mission is coming if they can see the spot or are close enough to hear the ranging
+  heardFire(f) {
+    if (f.heard) return true; const g = this.g, pt = g.playerTeam;
+    if (g.visibleArea(f.x, f.y, pt) || g.units.some(u => u.alive && u.team === pt && dist(u.x, u.y, f.x, f.y) < f.r + 80)) f.heard = true;
+    return !!f.heard;
+  }
   ring(ctx, x, y, r, z = 0.15) {
     ctx.beginPath();
     for (let k = 0; k <= 24; k++) { const a = k / 24 * TAU; const [sx, sy] = this.w2s(x + Math.cos(a) * r, y + Math.sin(a) * r, z); k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }
@@ -631,6 +637,12 @@ class Renderer {
       this.plate(ctx, u, c[0], c[1] - 14, sel);
     }
     // arty
+    for (const f of g.fx) if (f.type === 'artyMark' && f.team !== pt && !f.illum && this.heardFire(f)) {
+      const left = (f.d0 || 0) - f.t, pulse = 0.55 + 0.45 * Math.sin(performance.now() / 160);
+      ctx.strokeStyle = `rgba(255,70,50,${0.6 + 0.4 * pulse})`; ctx.lineWidth = 4; ctx.setLineDash([10, 6]); this.ring(ctx, f.x, f.y, f.r); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(235,60,45,${0.1 + 0.1 * pulse})`; this.ring(ctx, f.x, f.y, f.r); ctx.fill();
+      const c = this.w2s(f.x, f.y, 1); if (c && c[2] < 1) { const lb = left > 0 ? `INCOMING · ${Math.ceil(left)}s` : 'SHELLING'; ctx.font = '700 12px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 14; ctx.fillStyle = 'rgba(20,10,8,.8)'; ctx.fillRect(c[0] - tw / 2, c[1] - 10, tw, 20); ctx.fillStyle = '#ff8a72'; ctx.fillText(lb, c[0], c[1] + 4); }
+    }
     for (const f of g.fx) if (f.type === 'artyMark' && f.team === pt) { const k = f.t / f.life; ctx.strokeStyle = `rgba(240,140,80,${0.75 * (1 - k * 0.5)})`; ctx.lineWidth = 1.5; ctx.setLineDash([8, 6]); this.ring(ctx, f.x, f.y, f.r); ctx.stroke(); ctx.setLineDash([]); }
     // call-ins: friendly landing zones, the marked spot, and reinforcements on their way
     const cw = ui.callWorld ? ui.callWorld() : null, t2 = performance.now() / 1000;

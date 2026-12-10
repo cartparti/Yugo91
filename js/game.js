@@ -16,7 +16,7 @@ class Game {
     const rng0 = RNG; RNG = this.rng;
     this.time = 0; this.squads = []; this.vehicles = []; this.units = [];
     this.proj = []; this.fx = []; this.tracers = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
-    this.strikes = []; this.ghosts = new Map(); this.air = new AirOps(this);
+    this.strikes = []; this.warns = []; this.ghosts = new Map(); this.air = new AirOps(this);
     this.hour0 = opts.hour; this.weather = opts.weather || 'clear';
     const SZ = BATTLE_SIZE[opts.size] || BATTLE_SIZE.std; this.size = opts.size || 'std'; this.ins = opts.ins || 'line'; this.hour = opts.hour || 'noon';
     this.points = [SZ.cp * (this.ins === 'advance' ? 1.15 : 1), SZ.cp]; this.tickets = [SZ.tickets, SZ.tickets]; this.tickets0 = [SZ.tickets, SZ.tickets]; this.over = null;
@@ -124,9 +124,12 @@ class Game {
       const r = Math.sqrt(RNG()) * spread, an = rand(0, TAU);
       this.strikes.push({ t: this.time + a.delay + i * a.interval * rand(0.7, 1.3), x: x + Math.cos(an) * r, y: y + Math.sin(an) * r, he: a.he, team, rocket: a.rocket, illum: a.illum });
     }
-    this.fx.push({ type: 'artyMark', x, y, r: spread, t: 0, life: a.delay + a.rounds * a.interval + 1, team });
+    const life = a.delay + a.rounds * a.interval + 1;
+    this.fx.push({ type: 'artyMark', x, y, r: spread, t: 0, life, team, d0: a.delay, illum: !!a.illum });
+    // the men under it hear the guns and the first rounds coming: a moment later, squads in the open pull out
+    if (!a.illum) this.warns.push({ t: this.time + Math.min(2.5, a.delay * 0.35), x, y, r: spread, team, end: this.time + life });
     if (team === this.playerTeam) { this.log(`${a.name}: fire mission confirmed${seen ? '' : ' (unobserved, wider spread)'}, ${a.delay}s.`, team); this.sound('radio', x, y, true); }
-    else if (!a.illum && this.visibleArea(x, y, this.playerTeam)) this.log('Incoming artillery!', team);
+    else if (!a.illum && (this.visibleArea(x, y, this.playerTeam) || this.units.some(u => u.alive && u.team === this.playerTeam && dist(u.x, u.y, x, y) < spread + 80))) this.log('Incoming artillery! Get out of the red circle.', team);
     return true;
   }
   // ---------- vision ----------
@@ -205,6 +208,24 @@ class Game {
     this.danger(ex, ey, 9, s.team);
   }
   // men who see a grenade coming scatter away from it, each after his own reaction time
+  // squads caught under a fire mission get out of the beaten zone, then carry on with what they were doing.
+  // Men dug in (a trench, a garrisoned house) and squads already broken stay where they are.
+  displace(w) {
+    const m = this.map;
+    for (const sq of this.squads) {
+      if (!sq.alive || sq.team === w.team || sq.state === 'broken' || (sq.pmS && sq.pmS.alive) || sq.garrison != null) continue;
+      const d = dist(sq.anchor.x, sq.anchor.y, w.x, w.y), near = sq.soldiers.some(s => s.alive && dist(s.x, s.y, w.x, w.y) < w.r + 10);
+      if (!near || d > w.r + 30) continue;
+      const dug = sq.soldiers.filter(s => s.alive && m.dug && m.dug[m.idx(s.x, s.y)]).length; if (dug > sq.live.length / 2) continue;
+      const base = d > 1 ? Math.atan2(sq.anchor.y - w.y, sq.anchor.x - w.x) : RNG() * TAU, out = w.r + 22;
+      let go = null;
+      for (const da of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, Math.PI]) { const a = base + da, x = w.x + Math.cos(a) * out, y = w.y + Math.sin(a) * out; if (m.inside(x, y) && m.passable(x, y, 'foot')) { go = { x, y }; break; } }
+      if (!go) continue;
+      const resume = sq.path && sq.dest && dist(sq.dest.x, sq.dest.y, w.x, w.y) > w.r + 8 ? { x: sq.dest.x, y: sq.dest.y, mode: sq.mode, t: w.end + 1 } : null;
+      sq.order(go.x, go.y, 'fast'); sq.resume = resume;
+      if (sq.team === this.playerTeam) this.log(`${sq.name} is pulling back out of the shelling.`, sq.team);
+    }
+  }
   danger(x, y, r, fromTeam) {
     for (const sq of this.squads) { if (sq.team === fromTeam || dist(sq.x, sq.y, x, y) > r + 25) continue;
       for (const s of sq.soldiers) { if (!s.alive || RNG() > 0.75) continue; const d = dist(s.x, s.y, x, y); if (d > r) continue;
@@ -276,7 +297,7 @@ class Game {
         const ti = map.idx(s.x, s.y); let cov = d < 1.5 ? 1 : coverVs(s.x, s.y, x, y);
         if (map.t[ti] === T.BUILDING) cov = map.bid[ti] === bIn ? 1.1 : Math.min(cov, 0.45);
         if (map.t[ti] === T.FOREST) cov = Math.max(cov, 0.85); // tree bursts
-        cov *= s.pose === 'prone' || s.duck ? 0.7 : s.pose === 'crouch' ? 0.88 : 1;
+        cov *= s.pose === 'prone' || s.duck ? 0.55 : s.pose === 'crouch' ? 0.8 : 1; // flat on the ground most fragments go over you
         this.blastCtx = { x, y, r, w: src && src.kind === 'sold' ? (src.w.type === 'mortar' ? src.w.name + ' bomb' : src.at && small ? src.at.name : 'hand grenade') : src && src.kind === 'veh' ? (r > 6 ? 'a high-explosive shell' : 'cannon fire') : 'artillery fire' };
         s.hit(he.dmg * (1 - d / r) * cov * rand(0.7, 1.4), src); this.blastCtx = null;
       }
@@ -351,6 +372,9 @@ class Game {
       if (this.time >= s.t) { s.done = true; this.explode(s.x, s.y, s.he, { name: 'artillery', team: s.team }); }
     }
     this.strikes = this.strikes.filter(s => !s.done);
+    for (const w of this.warns) if (!w.done && this.time >= w.t) { w.done = true; this.displace(w); }
+    if (this.warns.length) this.warns = this.warns.filter(w => !w.done);
+    for (const sq of this.squads) if (sq.resume && this.time > sq.resume.t) { const r = sq.resume; sq.order(r.x, r.y, r.mode); }
     // effects
     for (const f of this.fx) f.t += dt; this.fx = this.fx.filter(f => f.t < f.life);
     for (const t of this.tracers) t.t += dt; this.tracers = this.tracers.filter(t => t.t < t.life);

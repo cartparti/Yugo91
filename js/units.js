@@ -88,7 +88,7 @@ class Squad {
   get live() { return this.soldiers.filter(s => s.alive); }
   ammoK() { let a = 0, n = 0; for (const s of this.soldiers) if (s.alive && s.ammo0 && s.ammo0 !== Infinity) { a += s.ammo / s.ammo0; n++; } return n ? a / n : 1; }
   hasAT() { return this.soldiers.some(s => s.alive && s.at && s.atAmmo > 0); }
-  order(x, y, mode) { this.garrison = null;
+  order(x, y, mode) { this.garrison = null; this.resume = null;
     if (this.state === 'broken' || (this.pmS && this.pmS.alive)) return;
     const p = G.map.findPath(this.anchor.x, this.anchor.y, x, y, 'foot');
     if (!p.length) return;
