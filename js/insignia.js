@@ -17,9 +17,9 @@ const METALS = ['gold', 'silver'];
 const PALETTE = { FNA: ['red', 'olive', 'blue', 'black', 'maroon'], KTO: ['green', 'blue', 'red', 'black', 'maroon'] };
 const DIVS = ['plain', 'pale', 'fess', 'bend', 'chevron', 'chief', 'quarter', 'bordure', 'saltire', 'cross'];
 const KTO_TOWNS = ['Vrbovac', 'Zabrđe', 'Hrastovac', 'Klenje', 'Bukovica', 'Brezje', 'Jasenovo', 'Kostrava', 'Mlinište', 'Studenac', 'Gaj', 'Dubrava'];
-const FNA_TYPES = { inf: ['Motorised', 'Infantry', 'Mountain', 'Guards Motorised', 'Partisan'], mg: ['Infantry', 'Motorised'], at: ['Anti-Tank', 'Motorised'], sn: ['Reconnaissance', 'Mountain'], mor: ['Mixed Artillery', 'Motorised'], para: ['Airborne', 'Parachute'], manpad: ['Light Air Defence'] };
+const FNA_TYPES = { inf: ['Motorised', 'Infantry', 'Mountain', 'Guards Motorised', 'Partisan'], mg: ['Infantry', 'Motorised'], at: ['Anti-Tank', 'Motorised'], sn: ['Reconnaissance', 'Mountain'], mor: ['Mixed Artillery', 'Motorised'], para: ['Airborne', 'Parachute'], manpad: ['Light Air Defence'], eng: ['Engineer', 'Pontoon Engineer'], sup: ['Logistics'] };
 const FNA_VEH = { tank: 'Armoured', ifv: 'Mechanised', rec: 'Reconnaissance', aa: 'Light Air Defence', td: 'Anti-Tank' };
-const KTO_TYPES = { inf: ['TO Battalion', 'Volunteer Battalion', 'Home Guard', 'Defence Battalion'], mg: ['TO Battalion', 'Home Guard'], at: ['Anti-Tank Detachment', 'Volunteer Battalion'], sn: ['Scout Detachment'], mor: ['TO Battalion'], para: ['Volunteer Parachute Detachment'], manpad: ['Air Defence Detachment'] };
+const KTO_TYPES = { inf: ['TO Battalion', 'Volunteer Battalion', 'Home Guard', 'Defence Battalion'], mg: ['TO Battalion', 'Home Guard'], at: ['Anti-Tank Detachment', 'Volunteer Battalion'], sn: ['Scout Detachment'], mor: ['TO Battalion'], para: ['Volunteer Parachute Detachment'], manpad: ['Air Defence Detachment'], eng: ['Engineer Platoon'], sup: ['Logistics Platoon'] };
 const KTO_VEH = { tank: 'Armoured Company', ifv: 'Armoured Company', rec: 'Mobile Company', aa: 'Mobile Company', td: 'Anti-Tank Company' };
 const KTO_VNAMES = ['GROM', 'ZORA', 'MRKI', 'SIVI', 'LJUTI', 'VIHOR', 'MUNJA', 'JUNAK', 'BRKO', 'GARAVI', 'ŠKORPION', 'DIDO'];
 const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI'];
@@ -209,6 +209,12 @@ function drawTypeGlyph(c, icon, cx, cy, s, col, bg) {
     case 'manpad': // man with a missile tube on his shoulder
       c.moveTo(0.02, -0.22); c.arc(-0.08, -0.22, 0.1, 0, TAU); P([[-0.24, -0.08], [0.08, -0.08], [0.12, 0.52], [-0.28, 0.52]]);
       c.save(); c.translate(-0.62, 0.12); c.rotate(-0.42); R(0, -0.055, 1.5, 0.11); R(1.3, -0.08, 0.2, 0.16); c.restore(); break;
+    case 'sup': // covered supply truck
+      P([[0.42, -0.26], [0.74, -0.26], [0.96, 0.04], [0.96, 0.32], [0.42, 0.32]]); P([[-0.96, -0.36], [0.36, -0.36], [0.36, 0.32], [-0.96, 0.32]]);
+      wheels([-0.66, -0.3, 0.66], 0.4, 0.17); c.fill(); c.beginPath(); c.fillStyle = bg; R(-0.62, -0.12, 0.5, 0.08); R(-0.41, -0.29, 0.08, 0.42); break;
+    case 'eng': // crossed pick and shovel
+      c.save(); c.rotate(0.62); R(-0.05, -0.6, 0.1, 1.05); P([[-0.17, 0.42], [0.17, 0.42], [0.14, 0.62], [0, 0.7], [-0.14, 0.62]]); c.restore();
+      c.save(); c.rotate(-0.62); R(-0.05, -0.5, 0.1, 1.1); P([[-0.44, -0.56], [0, -0.46], [0.44, -0.56], [0.44, -0.47], [0, -0.38], [-0.44, -0.47]]); c.restore(); break;
     default: R(-0.5, -0.3, 1, 0.6);
   }
   c.fill(); c.restore();
@@ -217,7 +223,7 @@ function drawTypeGlyph(c, icon, cx, cy, s, col, bg) {
 (function injectTypeIcons() {
   if (typeof document === 'undefined') return;
   let css = '';
-  for (const ic of ['inf', 'mg', 'at', 'sn', 'mor', 'tank', 'td', 'ifv', 'rec', 'aa', 'para', 'heli', 'jet', 'plane', 'manpad']) {
+  for (const ic of ['inf', 'mg', 'at', 'sn', 'mor', 'tank', 'td', 'ifv', 'rec', 'aa', 'para', 'heli', 'jet', 'plane', 'manpad', 'sup', 'eng']) {
     const cv = document.createElement('canvas'); cv.width = 88; cv.height = 56; const c = cv.getContext('2d');
     drawTypeGlyph(c, ic, 44, 28, 40, '#78b4f5', '#1b2733');
     css += `.ico.ico-${ic}{background:url(${cv.toDataURL()}) center/88% no-repeat,rgba(40,70,110,.35)}.ico.ico-${ic}::after,.ico.ico-${ic}::before{display:none}`;

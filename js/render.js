@@ -80,12 +80,12 @@ class Renderer {
     }
     // units
     const pt = g.playerTeam;
-    for (const v of g.vehicles) { if (!inView(v.x, v.y)) continue; if (v.team !== pt && !g.visibleTo(v, pt)) continue; this.drawVehicle(ctx, v, false, ui.sel.has(v)); }
+    for (const v of g.vehicles) { if (!inView(v.x, v.y)) continue; if (v.team !== pt && !g.seenU(v, pt)) continue; this.drawVehicle(ctx, v, false, ui.sel.has(v)); }
     for (const sq of g.squads) {
       if (!inView(sq.x, sq.y, 60)) continue;
       const sel = ui.sel.has(sq);
       for (const s of sq.soldiers) {
-        if (!s.alive) continue; if (sq.team !== pt && !g.soldierVisible(s, pt)) continue;
+        if (!s.alive) continue; if (sq.team !== pt && !g.seenS(s, pt)) continue;
         this.drawSoldier(ctx, s, sq, sel, px);
       }
     }
@@ -138,7 +138,7 @@ class Renderer {
     // unit markers (above fog)
     for (const u of g.units) {
       if (!u.alive || !inView(u.x, u.y, 40)) continue;
-      if (u.team !== pt && !g.visibleTo(u, pt)) continue;
+      if (u.team !== pt && !g.seenU(u, pt)) continue;
       this.drawMarker(ctx, u, ui.sel.has(u), px);
     }
     // flag letters
@@ -264,7 +264,7 @@ class Renderer {
     c.drawImage(this.terrain, 0, 0, W, H);
     c.globalAlpha = 0.55; c.drawImage(this.fog, 0, 0, W, H); c.globalAlpha = 1;
     for (const f of g.map.flags) { c.fillStyle = f.owner === g.playerTeam ? '#8cc8ff' : f.owner === -1 ? '#e8e2c8' : '#ff8c78'; c.beginPath(); c.arc(f.x * sx, f.y * sy, 4, 0, TAU); c.fill(); c.fillStyle = '#111'; c.font = '700 8px sans-serif'; c.textAlign = 'center'; c.fillText(f.letter, f.x * sx, f.y * sy + 3); }
-    for (const u of g.units) { if (!u.alive || (u.team !== g.playerTeam && !g.visibleTo(u, g.playerTeam))) continue; c.fillStyle = u.team === g.playerTeam ? (ui.sel.has(u) ? '#d8ffb0' : '#8cc8ff') : '#ff6a50'; const s = u.kind === 'veh' ? 4 : 3; c.fillRect(u.x * sx - s / 2, u.y * sy - s / 2, s, s); }
+    for (const u of g.units) { if (!u.alive || (u.team !== g.playerTeam && !g.seenU(u, g.playerTeam))) continue; c.fillStyle = u.team === g.playerTeam ? (ui.sel.has(u) ? '#d8ffb0' : '#8cc8ff') : '#ff6a50'; const s = u.kind === 'veh' ? 4 : 3; c.fillRect(u.x * sx - s / 2, u.y * sy - s / 2, s, s); }
     const [x0, y0] = this.s2w(0, 0), [x1, y1] = this.s2w(this.cv.clientWidth, this.cv.clientHeight);
     c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy);
   }

@@ -38,7 +38,7 @@ const Barracks = {
 class Menu {
   constructor(ui) {
     this.ui = ui; Barracks.load(); Barracks.apply();
-    this.opts = { size: loadPref('size') || 'std', ins: loadPref('ins') || 'line', hour: loadPref('hour') || 'noon', force: loadPref('forcemode') || 'default' };
+    this.opts = { size: loadPref('size') || 'std', ins: loadPref('ins') || 'line', hour: loadPref('hour') || 'noon', wx: loadPref('wx') || 'clear', force: loadPref('forcemode') || 'default' };
     this.bfac = 'FNA'; this.bsel = null; this.mt = 'basics';
     this.bindNav(); this.bindSkirmish(); this.bindSettings(); this.renderForce(); this.renderBarracks(); this.renderManual();
   }
@@ -46,7 +46,7 @@ class Menu {
     document.querySelectorAll('.mb[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === p));
     document.querySelectorAll('.mpage').forEach(s => s.hidden = s.dataset.page !== p);
     document.querySelector('.mshell').dataset.page = p; this.pageNow = p;
-    if (p === 'barracks') this.renderBarracks(); if (p === 'skirmish') this.renderForce();
+    if (p === 'barracks') this.renderBarracks(); if (p === 'skirmish') this.renderForce(); if (p === 'campaign') renderCampaignPage(this); if (p === 'link') renderLinkPage(this);
     const m = document.querySelector('.mpages'); if (m) m.scrollTop = 0;
   }
   bindNav() {
@@ -61,6 +61,7 @@ class Menu {
     this.seg('size', this.opts.size, v => { this.opts.size = v; savePref('size', v); this.renderForce(); });
     this.seg('ins', this.opts.ins, v => { this.opts.ins = v; savePref('ins', v); this.insNote(); });
     this.seg('hour', this.opts.hour, v => { this.opts.hour = v; savePref('hour', v); });
+    this.seg('wx', this.opts.wx, v => { this.opts.wx = v; savePref('wx', v); });
     this.seg('force', this.opts.force, v => { this.opts.force = v; savePref('forcemode', v); this.renderForce(); });
     document.querySelectorAll('[data-fac]').forEach(b => b.addEventListener('click', () => this.renderForce()));
     $('dice').addEventListener('click', () => { $('seed').value = Math.floor(Math.random() * 9000 + 1000); });
@@ -86,7 +87,7 @@ class Menu {
     el.querySelectorAll('[data-fm]').forEach(b => b.addEventListener('click', () => { const L = this.forceList(), i = L.lastIndexOf(b.dataset.fm); if (i >= 0) L.splice(i, 1); saveJSON('force.' + f, L); this.renderForce(); }));
   }
   battleOpts() {
-    const o = { size: this.opts.size, ins: this.opts.ins, hour: this.opts.hour };
+    const o = { size: this.opts.size, ins: this.opts.ins, hour: this.opts.hour, weather: this.opts.wx === 'random' ? pick(['clear', 'clear', 'rain', 'fog', 'snow']) : this.opts.wx };
     if (this.opts.force === 'custom') { const L = this.forceList(), b = BATTLE_SIZE[o.size].budget; let c = 0; o.force = L.filter(k => (c += UNITS[k].cost) <= b); if (!o.force.length) o.force = null; }
     return o;
   }
@@ -183,6 +184,7 @@ class Menu {
     if (this.mt === 'basics') el.innerHTML = [...document.querySelectorAll('#help .sbox > p')].map(p => p.outerHTML).join('');
     else if (this.mt === 'controls') el.innerHTML = `<h4 class="cap">Mouse and keyboard</h4>${document.querySelector('.mkeys').outerHTML.replace('keys mkeys', 'keys')}<h4 class="cap">Touch</h4>${document.querySelector('.tkeys').outerHTML.replace('keys tkeys', 'keys')}`;
     else if (this.mt === 'pointman') el.innerHTML = POINTMAN_HELP;
+    else if (this.mt === 'craft') el.innerHTML = CRAFT_HELP;
     else if (this.mt === 'kit') {
       const sw = c => `<span class="sw">${c.sw.map(x => `<i style="background:${x}"></i>`).join('')}</span>`;
       el.innerHTML = `<p>Uniforms, helmets and gear are modelled on what each side actually wore in the autumn of 1991. Federal units were uniform; Territorial Defence and volunteer units were not.</p>
@@ -195,6 +197,23 @@ class Menu {
     }
   }
 }
+const CRAFT_HELP = `
+<h4 class="cap">Night and weather</h4>
+<p>At night your men see little beyond a hundred metres. In a firefight squad leaders send up flares, and burning wrecks light the ground around them. Call illumination rounds from Fire support to turn a patch of night into day for half a minute. Rain turns the fields to mud and slows everything off the roads. Fog shortens sight to a few dozen metres. Snow slows the march and covers the valley. Rain and snow ground helicopters; fog grounds all aircraft.</p>
+<h4 class="cap">Ammunition and supply</h4>
+<p>Every man carries a set number of rounds, two grenades and his rockets; every gun has its shells. The squad panel shows the ammunition left. A squad that runs low fires slowly, and a squad that runs dry stops firing. Supply trucks rearm squads within 40 metres and vehicles within 30 once they stop. A truck that runs empty refills at your start line, and units resting near the start line slowly rearm on their own.</p>
+<h4 class="cap">Wounded and medics</h4>
+<p>Not every man who falls is dead. A man hit in the arm or leg, or in the body if he is lucky, lies wounded and bleeds out over a minute or two. Squads of five or more carry a medic, who runs out to the nearest wounded man and patches him up for the aid post. A saved man does not count against your reserves, and in a campaign he comes back for the next battle.</p>
+<h4 class="cap">Engineers</h4>
+<p>Select engineers and press M to lay a minefield of six mines (anti-tank and anti-personnel), T to dig a fire trench facing the enemy, or B and pick a bridge to blow it. Mines arm after a few seconds and stay hidden from the enemy. A trench gives any squad that settles in it cover from the front and the flanks. A blown bridge is gone for both sides.</p>
+<h4 class="cap">Civilians</h4>
+<p>The villages are still lived in. People shelter at home until the fighting comes close, then run for the edge of the map, families by car if they have one. Every civilian your men kill costs ${CIV_PENALTY} command points and shakes nearby squads. Wrecked villages also pay less: a flag earns more while its houses stand. The end screen judges your conduct.</p>
+<h4 class="cap">Campaign</h4>
+<p>Seven battles through the autumn of 1991 into the first winter. Your company carries on from battle to battle: survivors grow steadier, the wounded your medics saved return, and the dead go on the memorial. Between battles, spend supplies to replace losses or raise new units. Win to move the front forward; lose and the battle must be fought again.</p>
+<h4 class="cap">Two players</h4>
+<p>One player hosts and takes the west side with their Skirmish settings; the other joins and takes the east. The host sends an invitation code by any chat app, the other player pastes it and sends back a reply code, and the two devices then connect directly with no server between them. Both machines run the same battle from the same orders, so it stays fair; there is no pause, speed-up or Point Man while linked. Some office and campus networks block direct links.</p>
+<h4 class="cap">Replays</h4>
+<p>After any battle, Watch replay plays it again from the start with everything revealed. The timeline along the bottom marks the battle log: blue for your side, red for the enemy. Hover to read an entry and click to jump there. Change speed with 1× to 8×.</p>`;
 const ARMS_NOTE = {
   m70: 'Zastava M70, the Yugoslav Kalashnikov in 7.62×39. The AB2 has an underfolding stock; the B1 a fixed wooden one. The standard rifle of both sides.',
   m59: 'M59/66 SKS-pattern carbine with a folding bayonet and a spigot on the muzzle for rifle grenades. Common in Territorial Defence armouries.',

@@ -26,6 +26,7 @@ class UI {
     $('go').addEventListener('click', () => this.start());
     $('again').addEventListener('click', () => this.quitToMenu());
     $('rematch').addEventListener('click', () => this.restart());
+    $('replay').addEventListener('click', () => { const rec = this.drv && this.drv.rec; if (rec) this.startReplay(rec); });
     $('helpbtn').addEventListener('click', () => $('help').hidden = !$('help').hidden);
     $('helpclose').addEventListener('click', () => $('help').hidden = true);
   }
@@ -48,9 +49,19 @@ class UI {
       this.buildPanels();
       if (!this.bound) { this.bindInput(); this.bound = true; }
       $('loading').hidden = true; $('hud').hidden = false;
-      this.game.log(`Secure the villages along the river. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.`, 0);
-      $('deploy').hidden = !this.game.deploy; this.paused = false; $('pausedtag').hidden = true; $('pause').classList.remove('on');
-      if (this.game.deploy) { this.r.cam.x = this.game.deploy.zone * 0.5; this.r.dist = Math.max(this.r.dist, 520); this.sel = new Set(this.game.units.filter(u => u.team === 0)); this.refreshSel(); }
+      { const wx = this.game.wx; if (wx.def.note) this.game.log(wx.def.note, -1); if (wx.night) this.game.log('Night: your men see little beyond a hundred metres. Squad leaders put up flares in a firefight; call illumination rounds from Fire support.', -1); }
+      const rp = this.replayRec, lk = this.pendingLink; this.replayRec = null; this.pendingLink = null;
+      this.drv = new Driver(this.game, rp ? 'replay' : this.lastOpts.pvp ? (this.game.playerTeam === 0 ? 'host' : 'guest') : 'solo', lk);
+      if (this.drv.rec) this.drv.rec.opts = { faction: this.choice.faction, diff: this.choice.diff, seed, gfx: this.choice.gfx, gore: this.choice.gore, ...this.lastOpts };
+      this.game.onCmdMsg = m => this.flashMsg(m);
+      document.body.classList.toggle('linked', this.drv.linked); document.body.classList.toggle('replay', !!rp);
+      if (rp) { this.drv.startReplay(rp); this.game.reveal = true; this.speed = 1; this.replayUI(rp); }
+      if (this.drv.linked) this.setSpeed(1);
+      if (!rp) this.game.log(this.drv.linked ? `Linked battle: you command the ${FACTIONS[this.game.playerFaction].short} on the ${this.me === 0 ? 'west' : 'east'} side. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.` : `Secure the villages along the river. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.`, this.me);
+      $('deploy').hidden = !this.game.deploy || !!rp; this.paused = false; $('pausedtag').hidden = true; $('pause').classList.remove('on');
+      if (this.me === 1) { this.r.cam.x = this.game.map.W - 160; this.r.rotate(2); this.r.yaw = this.r.yawT; }
+      if (rp && this.pendingSeek) { this.seekTo = this.pendingSeek; this.pendingSeek = 0; }
+      if (this.game.deploy) { this.r.cam.x = this.me === 0 ? this.game.deploy.zone * 0.5 : this.game.map.W - this.game.deploy.zone * 0.5; this.r.dist = Math.max(this.r.dist, 520); if (!rp) { this.sel = new Set(this.game.units.filter(u => u.team === this.me)); this.refreshSel(); } }
       this.last = performance.now(); this.acc = 0; this.lastPolys = null;
       if (!this.loopOn) { this.loopOn = true; requestAnimationFrame(t => this.loop(t)); }
     }, 30);
@@ -60,8 +71,8 @@ class UI {
     $('facname').textContent = F.short;
     $('enname').textContent = `Opposing: ${FACTIONS[g.aiFaction].name}`;
     $('roster').innerHTML = ROSTER[fac].map(k => { const u = UNITS[k]; return `<button class="ru" data-buy="${k}" title="${esc(u.desc)}"><span class="ico ico-${u.icon}"></span><span class="rn">${esc(u.name)}</span><span class="rc">${u.cost}</span><i class="cdbar"></i></button>`; }).join('');
-    $('arty').innerHTML = ARTY[fac].map(a => `<button class="ru art" data-arty="${a.id}" title="${esc(a.desc)}"><span class="ico ico-art"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
-    $('airl').innerHTML = (AIR[fac] || []).map(a => `<button class="ru air" data-air="${a.id}" title="${esc(a.desc)}"><span class="ico ico-${a.icon}"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
+    $('arty').innerHTML = ARTY[fac].filter(a => !a.illum || (g.wx && g.wx.night)).map(a => `<button class="ru art" data-arty="${a.id}" title="${esc(a.desc)}"><span class="ico ico-art"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
+    $('airl').innerHTML = (AIR[fac] || []).map(a => `<button class="ru air${g.wx && !g.wx.airOk(a.kind) ? ' grounded' : ''}" data-air="${a.id}" title="${esc(g.wx && !g.wx.airOk(a.kind) ? g.wx.airWhy() : a.desc)}"><span class="ico ico-${a.icon}"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
     $('airl').querySelectorAll('[data-air]').forEach(b => b.addEventListener('click', () => this.startCall('air', b.dataset.air)));
     $('roster').querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => this.startCall('unit', b.dataset.buy)));
     $('arty').querySelectorAll('[data-arty]').forEach(b => b.addEventListener('click', () => this.startCall('arty', b.dataset.arty)));
@@ -97,8 +108,8 @@ class UI {
       else if (d.btn === 2) { if (this.artyMode || this.callUnit || this.callAir) this.cancelCall(); else this.command(e.shiftKey, e.ctrlKey || e.altKey); }
     });
     cv.addEventListener('dblclick', e => {
-      const u = this.unitAt(this.mouse.x, this.mouse.y); if (!u || u.team !== 0) return;
-      for (const o of this.game.units) if (o.team === 0 && o.type === u.type) this.sel.add(o);
+      const u = this.unitAt(this.mouse.x, this.mouse.y); if (!u || u.team !== this.me) return;
+      for (const o of this.game.units) if (o.team === this.me && o.type === u.type) this.sel.add(o);
       this.refreshSel();
     });
     cv.addEventListener('wheel', e => {
@@ -131,13 +142,14 @@ class UI {
       if (k === 's') this.doStop();
       if (k === 'h') this.toggleHold();
       if (k === 'x') this.setOrder('attack');
+      if ((k === 'm' || k === 't' || k === 'b') && [...this.sel].some(u => u.eng)) this.setOrder({ m: 'mine', t: 'dig', b: 'blow' }[k]);
       if (k === '+' || k === '=') this.setSpeed(Math.min(3, this.speed + 1));
       if (k === '-') this.setSpeed(Math.max(1, this.speed - 1));
       if (/^[1-9]$/.test(k)) {
         if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.groups[k] = [...this.sel]; this.flashMsg(`Group ${k} set`); }
         else if (this.groups[k]) { const now = performance.now(); const grp = this.groups[k].filter(u => u.alive); if (this.lastGrp === k && now - this.lastGrpT < 350 && grp.length) { this.r.cam.x = grp[0].x; this.r.cam.y = grp[0].y; } this.sel = new Set(grp); this.lastGrp = k; this.lastGrpT = now; this.refreshSel(); }
       }
-      if (k === 'tab') { e.preventDefault(); const mine = this.game.units.filter(u => u.team === 0); if (mine.length) { this.cyc = ((this.cyc || 0) + 1) % mine.length; const u = mine[this.cyc]; this.sel = new Set([u]); this.r.cam.x = u.x; this.r.cam.y = u.y; this.refreshSel(); } }
+      if (k === 'tab') { e.preventDefault(); const mine = this.game.units.filter(u => u.team === this.me); if (mine.length) { this.cyc = ((this.cyc || 0) + 1) % mine.length; const u = mine[this.cyc]; this.sel = new Set([u]); this.r.cam.x = u.x; this.r.cam.y = u.y; this.refreshSel(); } }
     });
     window.addEventListener('keyup', e => { const k = e.key.toLowerCase(); this.keys[k] = false; if (this.pm) this.pm.key(k, false, e); });
     document.querySelectorAll('[data-ord]').forEach(b => b.addEventListener('click', () => {
@@ -160,7 +172,7 @@ class UI {
     $('dznext').addEventListener('click', () => this.cycleDossier(1));
     $('dzfollow').addEventListener('click', () => { this.follow = this.follow ? null : this.dz; $('dzfollow').classList.toggle('on', !!this.follow); });
     $('sel').addEventListener('pointerdown', e => { const m = e.target.closest('[data-sid]'); if (!m) return; const id = +m.dataset.sid; for (const u of this.sel) if (u.soldiers) { const s = u.soldiers.find(x => x.id === id); if (s) { this.openDossier(s); break; } } });
-    $('selall').addEventListener('click', () => { this.sel = new Set(this.game.units.filter(u => u.team === 0)); this.refreshSel(); });
+    $('selall').addEventListener('click', () => { this.sel = new Set(this.game.units.filter(u => u.team === this.me)); this.refreshSel(); });
     $('selnone').addEventListener('click', () => { this.sel.clear(); this.order = null; this.artyMode = null; this.updateCursor(); this.refreshSel(); });
     this.bindTouch();
   }
@@ -212,7 +224,7 @@ class UI {
       if (T.mode === 'tap' && last) { this.mouse.x = last.x; this.mouse.y = last.y; this.tap(); }
       else if (T.mode === 'box') {
         if (this.box && this.box.x1 - this.box.x0 + this.box.y1 - this.box.y0 > 20) this.boxSelect(true);
-        else if (last) { this.mouse.x = last.x; this.mouse.y = last.y; const u = this.unitAt(last.x, last.y, 0); if (u) { if (this.sel.has(u)) this.sel.delete(u); else this.sel.add(u); this.refreshSel(); } else this.issueMoveAt('fast'); }
+        else if (last) { this.mouse.x = last.x; this.mouse.y = last.y; const u = this.unitAt(last.x, last.y, this.me); if (u) { if (this.sel.has(u)) this.sel.delete(u); else this.sel.add(u); this.refreshSel(); } else this.issueMoveAt('fast'); }
         this.box = null;
       }
       T.mode = null;
@@ -227,16 +239,16 @@ class UI {
   // a single tap: arm-mode first, then own unit → select, enemy → attack, ground → move
   tap() {
     if (this.artyMode || this.callUnit || this.callAir) { this.placeCall(); return; }
-    const own = this.unitAt(this.mouse.x, this.mouse.y, 0);
+    const own = this.unitAt(this.mouse.x, this.mouse.y, this.me);
     if (this.order) { this.command(false); return; }
     const man = this.soldierAt(this.mouse.x, this.mouse.y);
-    if (man && (man.squad.team === 0 || !man.alive || !this.sel.size)) { if (man.alive && man.squad.team === 0) { this.sel.clear(); this.sel.add(man.squad); this.refreshSel(); } this.openDossier(man); return; }
+    if (man && (man.squad.team === this.me || !man.alive || !this.sel.size)) { if (man.alive && man.squad.team === this.me) { this.sel.clear(); this.sel.add(man.squad); this.refreshSel(); } this.openDossier(man); return; }
     // tapping a squad that is already selected opens the card of the man nearest your finger
     if (own && own.soldiers && this.sel.size === 1 && this.sel.has(own) && !(this.lastTapU === own && performance.now() - this.lastTapT < 350) && performance.now() - (this.lastTapT || 0) > 450) {
       const w = this.r.s2w(this.mouse.x, this.mouse.y); let best = null, bd = 1e9; for (const o of own.soldiers) { if (!o.alive) continue; const d = w ? dist(o.x, o.y, w[0], w[1]) : 0; if (d < bd) { bd = d; best = o; } }
       if (best) { this.openDossier(best); this.lastTapT = performance.now(); this.lastTapU = null; return; }
     }
-    if (own) { const now = performance.now(); if (this.lastTapU === own && now - this.lastTapT < 350) { for (const o of this.game.units) if (o.team === 0 && o.type === own.type) this.sel.add(o); } else { this.sel.clear(); this.sel.add(own); } this.lastTapU = own; this.lastTapT = now; this.refreshSel(); return; }
+    if (own) { const now = performance.now(); if (this.lastTapU === own && now - this.lastTapT < 350) { for (const o of this.game.units) if (o.team === this.me && o.type === own.type) this.sel.add(o); } else { this.sel.clear(); this.sel.add(own); } this.lastTapU = own; this.lastTapT = now; this.refreshSel(); return; }
     if (this.sel.size) this.command(false);
   }
   issueMoveAt(mode) { if (!this.sel.size) return; const w = this.r.s2w(this.mouse.x, this.mouse.y); if (w) this.issueMove(w[0], w[1], mode); }
@@ -282,49 +294,83 @@ class UI {
     $('pmhelp').addEventListener('click', () => { this.closePause(); $('help').hidden = false; });
     $('pmrestart').addEventListener('click', () => { this.closePause(); this.restart(); });
     $('pmquit').addEventListener('click', () => { this.closePause(); this.quitToMenu(); });
-    $('dgo').addEventListener('click', () => { if (!this.game) return; this.game.beginBattle(); $('deploy').hidden = true; this.sel.clear(); this.refreshSel(); });
+    $('dgo').addEventListener('click', () => { if (!this.game) return; this.cmd({ k: 'go' }); $('deploy').hidden = true; this.sel.clear(); this.refreshSel(); });
     $('pointbtn').addEventListener('click', () => this.takePoint());
-    $('dztake').addEventListener('click', () => { const s = this.dz; if (s && s.alive && s.squad.team === 0) this.takePoint(s); });
+    $('dztake').addEventListener('click', () => { const s = this.dz; if (s && s.alive && s.squad.team === this.me) this.takePoint(s); });
   }
-  openPause() { if (!this.game || this.game.over) return; this.pausedBefore = this.paused; if (!this.paused) this.togglePause(); $('pausem').hidden = false; }
+  openPause() { if (!this.game || this.game.over) return; this.pausedBefore = this.paused; if (!this.paused && !(this.drv && this.drv.linked)) this.togglePause(); $('pmrestart').hidden = !!(this.drv && this.drv.linked); $('pausem').hidden = false; }
   closePauseSlot() { const box = $('setbox'); if (box.parentElement.id === 'pmslot') document.querySelector('.mpage[data-page="settings"]').appendChild(box); }
   closePause() { this.closePauseSlot(); $('pausem').hidden = true; if (this.paused && !this.pausedBefore) this.togglePause(); }
   takePoint(s) {
     if (!this.game || this.game.over) return;
     if (this.game.deploy) { this.flashMsg('Begin the battle first'); return; }
-    if (!s) { const sq = [...this.sel].find(u => u.alive && u.soldiers && u.team === 0); if (!sq) { this.flashMsg('Select a squad to take point'); return; } s = sq.soldiers.find(o => o.alive && o.role === 'Squad leader') || sq.soldiers.find(o => o.alive && o.w.type !== 'mortar') || sq.live[0]; }
+    if (this.drv && this.drv.mode !== 'solo') { this.flashMsg(this.drv.linked ? 'Point Man is not available in a linked battle' : 'This is a replay'); return; }
+    if (!s) { const sq = [...this.sel].find(u => u.alive && u.soldiers && u.team === this.me); if (!sq) { this.flashMsg('Select a squad to take point'); return; } s = sq.soldiers.find(o => o.alive && o.role === 'Squad leader') || sq.soldiers.find(o => o.alive && o.w.type !== 'mortar') || sq.live[0]; }
     if (!s) return;
     if (this.pm) this.pm.enter(s); else this.pm = new PointMan(this, s);
   }
   teardown() {
     if (this.pm) this.pm.exit();
+    if (this.drv && this.drv.rec && this.drv.rec.end > 60) this.lastRec = this.drv.rec;
+    if (this.drv && this.drv.link) this.drv.link.close(); this.drv = null; document.body.classList.remove('linked', 'replay'); $('rbar').hidden = true;
     if (this.r) { try { this.r.dispose(); } catch (e) { console.warn(e); } }
     this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null; this.callUnit = null; this.callAir = null; this.callPt = null; this.camGo = null; $('callbar').hidden = true; $('log').innerHTML = ''; this.logEls = null; $('hud').classList.remove('calling', 'drawer-open');
     $('hud').hidden = true; $('end').hidden = true; $('deploy').hidden = true; $('dossier').hidden = true; $('help').hidden = true;
   }
-  quitToMenu() { this.teardown(); $('start').hidden = false; this.menu.page('skirmish'); }
+  quitToMenu() { const lo = this.lastOpts || {}; this.teardown(); $('start').hidden = false; this.menu.page(lo.pvp ? 'link' : lo.campaign ? 'campaign' : 'skirmish'); }
+  startLinked(opts, link) { this.pendingLink = link; this.start(opts); }
+  startReplay(rec) { this.teardown(); this.replayRec = rec; this.lastOpts = null; this.start({ ...rec.opts }); this.lastOpts = rec.opts; }
   restart() { const o = this.lastOpts; this.teardown(); this.start(o); }
+  // ---- replay viewer: the battle again from its order book, everything revealed, with the log as a timeline ----
+  replayUI(rec) {
+    const bar = $('rbar'), N = Math.max(1, rec.end), own = rec.opts.pvp ? rec.opts.pvp.me : 0;
+    bar.hidden = false;
+    bar.innerHTML = `<button id="rplay" title="Pause (P)">❚❚</button><span class="rspd">${[1, 2, 4, 8].map(s => `<button data-rs="${s}"${s === 1 ? ' class="on"' : ''}>${s}×</button>`).join('')}</span>` +
+      `<div id="rtl"><i id="rpos"></i>${rec.events.map(e => `<b class="${e[2] === own ? 'e0' : e[2] === 1 - own ? 'e1' : 'en'}" style="left:${(e[0] / N * 100).toFixed(2)}%" data-tip="${esc(clockStr(e[0] * TICK) + ' · ' + e[1])}"></b>`).join('')}<span id="rtip" hidden></span></div>` +
+      `<span id="rclock"></span><button id="rexit">Exit replay</button>`;
+    $('rplay').addEventListener('click', () => { this.togglePause(); });
+    bar.querySelectorAll('[data-rs]').forEach(b => b.addEventListener('click', () => { this.speed = +b.dataset.rs; bar.querySelectorAll('[data-rs]').forEach(x => x.classList.toggle('on', x === b)); }));
+    $('rexit').addEventListener('click', () => this.quitToMenu());
+    const tl = $('rtl'), tip = $('rtip');
+    const at = e => { const r = tl.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
+    tl.addEventListener('pointermove', e => { const b = e.target.closest('b'); tip.hidden = !b; if (b) { tip.textContent = b.dataset.tip; tip.style.left = Math.min(at(e) * 100, 70) + '%'; } });
+    tl.addEventListener('pointerleave', () => tip.hidden = true);
+    tl.addEventListener('click', e => {
+      const t = Math.round(at(e) * N);
+      if (t >= this.game.tick) { this.seekTo = t; return; }
+      this.pendingSeek = t; this.startReplay(rec); // back in time: run the battle again from the start
+    });
+  }
+  replayTick() {
+    const g = this.game, D = this.drv, rec = D.src; if (!rec) return;
+    const k = Math.min(1, g.tick / Math.max(1, rec.end)); $('rpos').style.width = (k * 100).toFixed(2) + '%';
+    $('rplay').textContent = this.paused ? '▶' : '❚❚';
+    $('rclock').textContent = this.seekTo ? 'Fast-forwarding…' : D.done || g.over ? `${clockStr(g.time)} · end of the battle` : clockStr(g.time);
+  }
   drawDeployZone() {
     const g = this.game; if (!g || !g.deploy) return;
-    const r = this.r, c = r.octx, Z = g.deploy.zone, H = g.map.H, pts = [];
+    const r = this.r, c = r.octx, H = g.map.H, pts = [], Z = this.me === 0 ? g.deploy.zone : g.map.W - g.deploy.zone, mid = this.me === 0 ? Z * 0.5 : (Z + g.map.W) * 0.5;
     for (let y = 0; y <= H; y += H / 16) pts.push(r.w2s(Z, y, 0.5));
     c.save(); c.strokeStyle = 'rgba(120,180,245,.9)'; c.lineWidth = 2.5; c.setLineDash([10, 6]); c.beginPath(); let on = false;
     for (const p of pts) { if (!p) { on = false; continue; } if (!on) { c.moveTo(p[0], p[1]); on = true; } else c.lineTo(p[0], p[1]); } c.stroke();
-    const a = r.w2s(Z * 0.5, r.cam.y, 0.5); if (a) { c.setLineDash([]); c.fillStyle = 'rgba(120,180,245,.85)'; c.font = '700 13px Barlow,sans-serif'; c.textAlign = 'center'; c.fillText('DEPLOYMENT ZONE', a[0], a[1]); }
+    const a = r.w2s(mid, r.cam.y, 0.5); if (a) { c.setLineDash([]); c.fillStyle = 'rgba(120,180,245,.85)'; c.font = '700 13px Barlow,sans-serif'; c.textAlign = 'center'; c.fillText('DEPLOYMENT ZONE', a[0], a[1]); }
     c.restore();
   }
-  setSpeed(s) { this.speed = s; $('spdcyc').textContent = s + '×'; document.querySelectorAll('[data-spd]').forEach(b => b.classList.toggle('on', +b.dataset.spd === s)); }
-  togglePause() { this.paused = !this.paused; $('pause').classList.toggle('on', this.paused); $('pausedtag').hidden = !this.paused; }
+  setSpeed(s) { if (this.drv && this.drv.linked && s !== 1) { this.flashMsg('A linked battle runs at one speed'); s = 1; } this.speed = s; $('spdcyc').textContent = s + '×'; document.querySelectorAll('[data-spd]').forEach(b => b.classList.toggle('on', +b.dataset.spd === s)); }
+  togglePause() { if (this.drv && this.drv.linked && !this.paused) { this.flashMsg('No pausing in a linked battle'); return; } this.paused = !this.paused; $('pause').classList.toggle('on', this.paused); $('pausedtag').hidden = !this.paused; }
   setOrder(o) { if (!this.sel.size) return; this.order = this.order === o ? null : o; this.artyMode = null; this.updateCursor(); }
-  doStop() { for (const u of this.sel) u.stop(); }
-  toggleHold() { const any = [...this.sel].some(u => !u.holdFire); for (const u of this.sel) u.holdFire = any; this.flashMsg(any ? 'Hold fire' : 'Fire at will'); this.refreshSel(); }
+  get me() { return this.game ? this.game.playerTeam : 0; }
+  selIds() { return [...this.sel].filter(u => u.alive && u.team === this.me).map(u => u.id); }
+  cmd(c) { return !!(this.drv && this.drv.queue(c)); }
+  doStop() { this.cmd({ k: 'stop', u: this.selIds() }); }
+  toggleHold() { const any = [...this.sel].some(u => !u.holdFire); this.cmd({ k: 'hold', u: this.selIds(), on: any }); this.flashMsg(any ? 'Hold fire' : 'Fire at will'); }
   unitAt(sx, sy, team) {
     const g = this.game; let best = null, bd = this.touch ? 26 : 12;
     for (const u of g.units) {
       if (team !== undefined && u.team !== team) continue;
-      if (u.team !== g.playerTeam && !g.visibleTo(u, g.playerTeam)) continue;
+      if (u.team !== g.playerTeam && !g.seenU(u, g.playerTeam)) continue;
       if (u.kind === 'veh') { const c = this.r.w2s(u.x, u.y, 1.2); const d = Math.hypot(c[0] - sx, c[1] - sy) - u.def.len * 1.2 * Math.min(3, 420 / this.r.dist); if (d < bd) { bd = d; best = u; } }
-      else for (const s of u.soldiers) { if (!s.alive) continue; if (u.team !== g.playerTeam && !g.soldierVisible(s, g.playerTeam)) continue; const c = this.r.w2s(s.x, s.y, 1); const d = Math.hypot(c[0] - sx, c[1] - sy); if (d < bd) { bd = d; best = u; } }
+      else for (const s of u.soldiers) { if (!s.alive) continue; if (u.team !== g.playerTeam && !g.seenS(s, g.playerTeam)) continue; const c = this.r.w2s(s.x, s.y, 1); const d = Math.hypot(c[0] - sx, c[1] - sy); if (d < bd) { bd = d; best = u; } }
       const m = this.r.w2s(u.x, u.y, u.kind === 'veh' ? 4.5 : 3.5);
       if (Math.abs(sx - m[0]) < (this.touch ? 22 : 14) && Math.abs(sy - (m[1] - 14)) < (this.touch ? 16 : 9)) { best = u; bd = 0; }
     }
@@ -335,7 +381,7 @@ class UI {
     const g = this.game, r = this.r; if (!g || r.dist > 340) return null;
     let bd = clamp(2400 / r.dist, 7, 30) * (this.touch ? 1.5 : 1), best = null; const pt = g.playerTeam;
     for (const sq of g.squads) for (const s of sq.soldiers) {
-      if (!s.alive || (sq.team !== pt && !g.soldierVisible(s, pt))) continue;
+      if (!s.alive || (sq.team !== pt && !g.seenS(s, pt))) continue;
       const c = r.w2s(s.x, s.y, 1.1); if (c[2] >= 1) continue; const d = Math.hypot(c[0] - sx, c[1] - sy); if (d < bd) { bd = d; best = s; }
     }
     for (const b of g.bodies) {
@@ -346,8 +392,8 @@ class UI {
   }
   clickSelect(add) {
     const man = this.soldierAt(this.mouse.x, this.mouse.y);
-    if (man) { if (man.alive && man.squad.team === 0) { if (!add) this.sel.clear(); this.sel.add(man.squad); } this.openDossier(man); this.refreshSel(); return; }
-    const u = this.unitAt(this.mouse.x, this.mouse.y, 0);
+    if (man) { if (man.alive && man.squad.team === this.me) { if (!add) this.sel.clear(); this.sel.add(man.squad); } this.openDossier(man); this.refreshSel(); return; }
+    const u = this.unitAt(this.mouse.x, this.mouse.y, this.me);
     if (!add) this.sel.clear();
     if (u) { if (add && this.sel.has(u)) this.sel.delete(u); else this.sel.add(u); }
     this.refreshSel();
@@ -355,25 +401,15 @@ class UI {
   boxSelect(add) {
     if (!add) this.sel.clear();
     const b = this.box;
-    for (const u of this.game.units) { if (u.team !== 0) continue; const [x, y] = this.r.w2s(u.x, u.y); if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) this.sel.add(u); }
+    for (const u of this.game.units) { if (u.team !== this.me) continue; const [x, y] = this.r.w2s(u.x, u.y); if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) this.sel.add(u); }
     this.refreshSel();
   }
   issueMove(wx, wy, mode) {
     const units = [...this.sel].filter(u => u.alive);
     if (!units.length) return;
-    if (this.game.deploy) { // deployment: place the selection at once, spread in a line across the point
-      const ang = this.r.yaw; let ok = 0;
-      units.forEach((u, i) => { const o = (i - (units.length - 1) / 2) * 18; if (this.game.deployMove(u, wx + Math.sin(ang) * o, wy - Math.cos(ang) * o)) ok++; });
-      if (!ok) this.flashMsg('Place your forces inside the blue zone'); return;
-    }
-    // spread formation around target
-    const cx = units.reduce((s, u) => s + u.x, 0) / units.length, cy = units.reduce((s, u) => s + u.y, 0) / units.length;
-    const ang = Math.atan2(wy - cy, wx - cx) + Math.PI / 2;
-    units.forEach((u, i) => {
-      const o = (i - (units.length - 1) / 2) * (units.length > 1 ? 22 : 0);
-      let m = mode; if (m === 'reverse' && u.kind !== 'veh') m = 'move';
-      u.order(wx + Math.cos(ang) * o, wy + Math.sin(ang) * o, m);
-    });
+    // deployment places the selection at once, spread in a line across the point; in battle they spread round the target
+    this.cmd({ k: 'mv', u: this.selIds(), x: wx, y: wy, m: mode, a: this.r.yaw });
+    if (this.game.deploy) return;
     const col = mode === 'fast' ? 'rgba(255,220,120,A)' : mode === 'amove' ? 'rgba(255,140,110,A)' : mode === 'reverse' ? 'rgba(200,160,255,A)' : 'rgba(170,240,140,A)';
     this.marks.push({ x: wx, y: wy, t: performance.now(), col }); if (this.marks.length > 6) this.marks.shift();
   }
@@ -381,9 +417,13 @@ class UI {
     if (!this.sel.size) return;
     const w = this.r.s2w(this.mouse.x, this.mouse.y); if (!w) return;
     const [wx, wy] = w;
-    const enemy = this.unitAt(this.mouse.x, this.mouse.y, 1);
+    if (this.order === 'mine' || this.order === 'dig' || this.order === 'blow') {
+      this.cmd({ k: 'eng', u: this.selIds(), o: this.order, x: wx, y: wy }); this.marks.push({ x: wx, y: wy, t: performance.now(), col: 'rgba(255,210,120,A)' });
+      if (!shift) { this.order = null; this.updateCursor(); } return;
+    }
+    const enemy = this.unitAt(this.mouse.x, this.mouse.y, 1 - this.me);
     if (enemy && this.order !== 'amove' && this.order !== 'reverse' && this.order !== 'fast') {
-      for (const u of this.sel) u.attack(enemy);
+      this.cmd({ k: 'atk', u: this.selIds(), e: enemy.id });
       this.marks.push({ x: enemy.x, y: enemy.y, t: performance.now(), col: 'rgba(255,90,70,A)' });
     } else if (this.order === 'attack') {
       this.flashMsg('No visible enemy there');
@@ -395,17 +435,18 @@ class UI {
   startCall(kind, id) {
     const g = this.game, item = kind === 'unit' ? UNITS[id] : kind === 'air' ? (AIR[g.playerFaction] || []).find(a => a.id === id) : ARTY[g.playerFaction].find(a => a.id === id);
     if (!item) return;
+    if (kind === 'air' && g.wx && !g.wx.airOk(item.kind)) { this.flashMsg(g.wx.airWhy()); return; }
     if ((kind === 'unit' ? this.callUnit : kind === 'air' ? this.callAir : this.artyMode) === id) { this.cancelCall(); return; }
-    if (g.points[0] < item.cost) { this.flashMsg(`Need ${item.cost} command points`); return; }
-    if ((g.cool[0][id] || 0) > g.time) { this.flashMsg(`${item.name} ready in ${Math.ceil(g.cool[0][id] - g.time)}s`); return; }
+    if (g.points[this.me] < item.cost) { this.flashMsg(`Need ${item.cost} command points`); return; }
+    if ((g.cool[this.me][id] || 0) > g.time) { this.flashMsg(`${item.name} ready in ${Math.ceil(g.cool[this.me][id] - g.time)}s`); return; }
     this.callUnit = kind === 'unit' ? id : null; this.artyMode = kind === 'arty' ? id : null; this.callAir = kind === 'air' ? id : null; this.callPt = null; this.order = null;
     if (this.touch) this.setDrawer(false);
     // if no friendly landing ground is in view, glide the camera to the nearest piece of it
     if (kind === 'unit' && this.r) {
       const c = this.r.cam, m = this.r.s2w(innerWidth / 2, innerHeight / 2) || [c.x, c.y];
-      if (!g.inZone(0, m[0], m[1])) {
+      if (!g.inZone(this.me, m[0], m[1])) {
         let best = null, bd = 1e9;
-        for (const z of g.callZones(0)) { const p = z.strip ? [clamp(m[0], z.x0 + 40, z.x1 - 40), m[1]] : [z.x, z.y], d = dist(m[0], m[1], p[0], p[1]); if (d < bd) { bd = d; best = p; } }
+        for (const z of g.callZones(this.me)) { const p = z.strip ? [clamp(m[0], z.x0 + 40, z.x1 - 40), m[1]] : [z.x, z.y], d = dist(m[0], m[1], p[0], p[1]); if (d < bd) { bd = d; best = p; } }
         if (best) this.camGo = { x: c.x + best[0] - m[0], y: c.y + best[1] - m[1] };
       }
     }
@@ -423,16 +464,16 @@ class UI {
     const verb = this.touch ? 'Tap' : 'Click', pt = this.callPt;
     let txt;
     if (this.callAir) {
-      const a = g.air.defOf(0, this.callAir), ok = pt && g.air.canTarget(0, this.callAir, pt.x, pt.y), troops = a.kind === 'lift' || a.kind === 'drop';
+      const a = g.air.defOf(this.me, this.callAir), ok = pt && g.air.canTarget(this.me, this.callAir, pt.x, pt.y), troops = a.kind === 'lift' || a.kind === 'drop';
       const what = { lift: 'the landing zone', drop: 'the drop zone', gunship: 'the area to hunt over', strike: 'the target for the bomb run' }[a.kind];
       txt = `<b>${esc(a.name)}</b> <i>${a.cost} CP</i><span>${!pt ? `${verb} ${what} anywhere on the map.${troops ? ' Enemy guns along the way can bring it down.' : ''}` : ok ? (troops ? 'Zone marked. Confirm to send them in.' : 'Target marked. Confirm the mission.') : 'They cannot land there: pick open ground.'}</span>`;
       $('cbok').disabled = !ok;
     } else if (this.callUnit) {
-      const u = UNITS[this.callUnit], ok = pt && g.inZone(0, pt.x, pt.y);
+      const u = UNITS[this.callUnit], ok = pt && g.inZone(this.me, pt.x, pt.y);
       txt = `<b>${esc(u.name)}</b> <i>${u.cost} CP</i><span>${!pt ? `${verb} a landing zone inside the blue areas: your start line or a village you hold.` : ok ? 'Landing zone marked. Confirm to send them.' : 'Outside friendly ground. Pick a spot inside the blue areas.'}</span>`;
       $('cbok').disabled = !ok;
     } else {
-      const a = ARTY[g.playerFaction].find(a => a.id === this.artyMode), seen = pt && g.visibleArea(pt.x, pt.y, 0);
+      const a = ARTY[g.playerFaction].find(a => a.id === this.artyMode), seen = pt && g.visibleArea(pt.x, pt.y, this.me);
       txt = `<b>${esc(a.name)}</b> <i>${a.cost} CP</i><span>${!pt ? `${verb} the target area.${this.touch ? '' : ' Unobserved targets get a wider spread.'}` : seen ? 'Target observed. Confirm the fire mission.' : 'Nobody can see this spot: the rounds will land wider. Confirm to fire anyway.'}</span>`;
       $('cbok').disabled = !pt;
     }
@@ -446,24 +487,23 @@ class UI {
   commitCall(x, y) {
     const g = this.game;
     if (this.callAir) {
-      if (!g.air.canTarget(0, this.callAir, x, y)) { this.flashMsg('Pick open ground'); return; }
-      if (!g.air.call(0, this.callAir, x, y)) { this.flashMsg('Not enough command points or aircraft not ready'); return; }
+      if (!g.air.canTarget(this.me, this.callAir, x, y)) { this.flashMsg('Pick open ground'); return; }
+      this.cmd({ k: 'air', id: this.callAir, x, y });
       this.marks.push({ x, y, t: performance.now(), col: 'rgba(160,210,255,A)' });
     } else if (this.callUnit) {
-      if (!g.inZone(0, x, y)) { this.flashMsg('Pick a spot inside the blue areas'); return; }
-      if (!g.callIn(0, this.callUnit, x, y)) { this.flashMsg('Not enough command points or still on cooldown'); return; }
+      if (!g.inZone(this.me, x, y)) { this.flashMsg('Pick a spot inside the blue areas'); return; }
+      this.cmd({ k: 'unit', id: this.callUnit, x, y });
       this.marks.push({ x, y, t: performance.now(), col: 'rgba(120,180,245,A)' });
     } else if (this.artyMode) {
-      if (!g.callArty(0, this.artyMode, x, y)) { this.flashMsg('Not enough command points or battery reloading'); return; }
+      this.cmd({ k: 'arty', id: this.artyMode, x, y });
     }
     this.cancelCall();
   }
   placeArty() {
     const w = this.r.s2w(this.mouse.x, this.mouse.y); if (!w) return;
     const [wx, wy] = w;
-    if (!this.game.visibleArea(wx, wy, 0)) { this.flashMsg('Target must be in sight of your units'); return; }
-    if (!this.game.callArty(0, this.artyMode, wx, wy)) this.flashMsg('Not enough command points or battery reloading');
-    else { this.artyMode = null; this.updateCursor(); }
+    if (!this.game.visibleArea(wx, wy, this.me)) { this.flashMsg('Target must be in sight of your units'); return; }
+    this.cmd({ k: 'arty', id: this.artyMode, x: wx, y: wy }); this.artyMode = null; this.updateCursor();
   }
   hover() {
     if (!this.game) return;
@@ -475,10 +515,10 @@ class UI {
     let html = '';
     const man = this.soldierAt(this.mouse.x, this.mouse.y);
     if (man) {
-      const mine = man.squad.team === 0, p = man.p, cnd = conditionOf(man);
+      const mine = man.squad.team === this.me, p = man.p, cnd = conditionOf(man);
       html = mine || !man.alive ? `<b>${esc(p.rank)} ${esc(p.first)} ${esc(p.last)}</b><span class="${mine ? 'tb' : 'tr'}">${mine ? 'Friendly' : 'Enemy'}</span><em>${esc(man.role)}, ${p.age} · ${esc(cnd.t)} · click for file</em>` : `<b>Enemy ${esc(man.role.toLowerCase())}</b><span class="tr">Enemy</span><em>${esc(man.w.name)} · click to observe</em>`;
     } else if (u) {
-      const mine = u.team === 0;
+      const mine = u.team === this.me;
       html = `<b>${esc(u.name)}</b><span class="${mine ? 'tb' : 'tr'}">${mine ? 'Friendly' : 'Enemy'}</span>`;
       if (u.kind === 'veh') html += `<em>Armour F/S/R ${u.def.armor.f}/${u.def.armor.s}/${u.def.armor.r} mm</em>`;
       else html += `<em>${u.live.length} men · ${u.state}</em>`;
@@ -487,26 +527,26 @@ class UI {
     }
     tip.innerHTML = html; tip.hidden = !html || !this.mouseIn;
     tip.style.transform = `translate(${Math.min(this.mouse.x + 16, this.cv.clientWidth - 230)}px,${this.mouse.y + 18}px)`;
-    this.cv.style.cursor = this.artyMode || this.callUnit || this.callAir ? 'crosshair' : this.order ? 'cell' : u && u.team === 1 && this.sel.size ? 'crosshair' : 'default';
+    this.cv.style.cursor = this.artyMode || this.callUnit || this.callAir ? 'crosshair' : this.order ? 'cell' : u && u.team !== this.me && this.sel.size ? 'crosshair' : 'default';
   }
   refreshSel() {
     for (const u of [...this.sel]) if (!u.alive) this.sel.delete(u);
     const units = [...this.sel];
     const el = $('sel');
-    $('hud').classList.toggle('nosel', !units.length);
+    $('hud').classList.toggle('nosel', !units.length); $('orders').classList.toggle('eng', units.some(u => u.eng));
     if (!units.length) { el.innerHTML = this.touch ? '<p class="empty">Tap a unit to select it. Press and hold, then drag, to box-select. Tap the ground to move, tap an enemy to attack.</p>' : '<p class="empty">Drag a box or click a marker to select. Right-click to move, right-click an enemy to attack.</p>'; return; }
     if (units.length === 1) {
       const u = units[0];
       if (u.kind === 'squad') {
         const lv = u.live, inC = lv.filter(s => s.covReal && s.cov < 0.78).length;
         el.innerHTML = `${bnHead(u)}<div class="sh"><b>${esc(u.name)}</b><span class="st st-${u.state}">${u.state}</span>${u.holdFire ? '<span class="st">hold fire</span>' : ''}${u.th && lv.length ? `<span class="st ${inC >= lv.length * 0.6 ? 'st-ok' : 'st-pinned'}">${inC}/${lv.length} in cover</span>` : ''}</div>
-        <div class="meters"><label>Suppression<i><s style="width:${u.sup | 0}%;background:#f0b050"></s></i></label><label>Morale<i><s style="width:${clamp(u.morale, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
+        <div class="meters"><label>Suppression<i><s style="width:${u.sup | 0}%;background:#f0b050"></s></i></label><label>Morale<i><s style="width:${clamp(u.morale, 0, 100) | 0}%;background:#9fd07a"></s></i></label><label>Ammunition<i><s style="width:${clamp(u.ammoK() * 100, 0, 100) | 0}%;background:${u.ammoK() < 0.25 ? '#e0563f' : '#d8c890'}"></s></i></label>${u.eng ? `<label>Mines · charges<b class="mv">${u.eng.mines} · ${u.eng.charges}</b></label>` : ''}</div>
         <div class="men">${u.soldiers.map(s => `<div class="man ${s.alive ? '' : 'dead'}${this.dz === s ? ' dz' : ''}" data-sid="${s.id}" title="${esc(s.p.rank)} ${esc(s.p.first)} ${esc(s.p.last)} (${s.p.age}) · ${esc(s.role)}: ${esc(s.w.name)}${s.at ? ` + ${esc(s.at.name)} ×${s.atAmmo}` : ''}${s.alive ? (s.covReal ? ` · ${coverWord(s.cov)} cover${s.covSrc ? ' (' + esc(s.covSrc) + ')' : ''}` : '') : ' · KIA'} · click for file"><span class="hb"><s class="${s.hp < 60 ? 'bl' : ''}" style="height:${clamp(s.hp, 0, 100) | 0}%"></s></span>${s.alive && s.covReal ? `<i class="cv cv-${coverWord(s.cov)}${s.duck ? ' dk' : ''}"></i>` : ''}<span class="ab">${abbr(s)}</span></div>`).join('')}</div>`;
       } else {
         const a = u.def.armor;
         el.innerHTML = `${bnHead(u)}<div class="sh"><b>${esc(u.name)}</b>${u.immobile ? '<span class="st st-pinned">immobilised</span>' : ''}${u.gunDmg ? '<span class="st st-pinned">gun damaged</span>' : ''}${u.holdFire ? '<span class="st">hold fire</span>' : ''}</div>
-        <div class="meters"><label>Hull integrity<i><s style="width:${clamp(u.hp / u.def.hp * 100, 0, 100) | 0}%;background:#9fd07a"></s></i></label></div>
-        <div class="vstats"><span>Armour front <b>${a.f}</b> · side <b>${a.s}</b> · rear <b>${a.r}</b> mm</span><span>${u.guns.map(g => `${esc(g.w.name)}${g.ammo !== Infinity ? ' ×' + g.ammo : ''}`).join(' · ')}</span><span>Top speed ${Math.round(u.def.speed * 3.6)} km/h · sight ${u.def.sight} m</span></div>`;
+        <div class="meters"><label>Hull integrity<i><s style="width:${clamp(u.hp / u.def.hp * 100, 0, 100) | 0}%;background:#9fd07a"></s></i></label>${u.def.supply ? `<label>Supplies<i><s style="width:${clamp(u.cargo / u.def.supply * 100, 0, 100) | 0}%;background:#a8e0a0"></s></i></label>` : ''}</div>
+        <div class="vstats"><span>Armour front <b>${a.f}</b> · side <b>${a.s}</b> · rear <b>${a.r}</b> mm</span><span>${u.def.supply ? 'Stop within 40 m of squads and vehicles to rearm them' : u.guns.map(g => `${esc(g.w.name)} ×${g.ammo}`).join(' · ')}</span><span>Top speed ${Math.round(u.def.speed * 3.6)} km/h · sight ${u.def.sight} m</span></div>`;
       }
     } else {
       el.innerHTML = `<div class="sh"><b>${units.length} units selected</b></div><div class="cards">${units.map(u => { const frac = u.kind === 'veh' ? u.hp / u.def.hp : u.live.length / u.soldiers.length; return `<div class="card"><span class="ico ico-${u.def.icon}"></span><span>${u.bn ? `<img class="bnmini" src="${bnUrl(u)}" alt="">` : ''}${esc(u.name)}${u.bn ? `<em class="bnsub">${esc(u.bn.short)}</em>` : ''}</span><i><s style="width:${clamp(frac * 100, 0, 100) | 0}%"></s></i></div>`; }).join('')}</div>`;
@@ -520,7 +560,7 @@ class UI {
   cycleDossier(d) { const s = this.dz; if (!s) return; const L = s.squad.soldiers, i = L.indexOf(s); this.openDossier(L[(i + d + L.length) % L.length]); if (this.follow) this.follow = this.dz; }
   renderDossier(force) {
     const s = this.dz; if (!s || $('dossier').hidden) return;
-    const g = this.game, p = s.p, f = FACTIONS[s.squad.faction] || FACTIONS.FNA, mine = s.squad.team === 0, known = mine || !s.alive, cnd = conditionOf(s);
+    const g = this.game, p = s.p, f = FACTIONS[s.squad.faction] || FACTIONS.FNA, mine = s.squad.team === this.me, known = mine || !s.alive, cnd = conditionOf(s);
     const key = `${s.id}|${s.ammo}|${s.nades}|${p.kills}|${s.squad.soldiers.map(o => o.alive ? Math.round(o.hp / 10) : 'x').join('')}|${$('dzpaper').hidden}|${p.pv || 0}|${s.alive}|${Math.round(s.hp)}|${Math.floor(g.time / 5)}|${s.atAmmo}|${Math.round(s.fear / 5)}|${activityOf(s)}|${s.covReal ? coverWord(s.cov) : ""}${s.covSrc || ""}`;
     if (!force && key === this.dzKey) return; this.dzKey = key;
     const picKey = `${s.id}|${p.wounds.length}|${s.alive}|${known}`;
@@ -566,29 +606,45 @@ class UI {
   }
   hud() {
     const g = this.game;
-    $('pts').textContent = Math.floor(g.points[0]);
-    const owned = g.map.flags.filter(f => f.owner === 0).length;
+    $('pts').textContent = Math.floor(g.points[this.me]);
+    const owned = g.map.flags.filter(f => f.owner === this.me).length;
     $('inc').textContent = `+${(3 + owned * 1.6).toFixed(1)}/s`;
-    $('tk0').style.width = `${g.tickets[0] / 6}%`; $('tk1').style.width = `${g.tickets[1] / 6}%`;
-    $('tn0').textContent = Math.ceil(g.tickets[0]); $('tn1').textContent = Math.ceil(g.tickets[1]);
+    const ta = g.tickets[this.me], tb = g.tickets[1 - this.me];
+    $('tk0').style.width = `${ta / 6}%`; $('tk1').style.width = `${tb / 6}%`;
+    $('tn0').textContent = Math.ceil(ta); $('tn1').textContent = Math.ceil(tb);
     const m = Math.floor(g.time / 60), s = Math.floor(g.time % 60); $('clock').textContent = `${m}:${String(s).padStart(2, '0')}`;
-    $('flags').querySelectorAll('[data-fi]').forEach(b => { const f = g.map.flags[+b.dataset.fi]; b.className = 'fl ' + (f.owner === 0 ? 'own' : f.owner === 1 ? 'en' : '') + (f.contested ? ' con' : ''); b.title = f.name; });
+    $('flags').querySelectorAll('[data-fi]').forEach(b => { const f = g.map.flags[+b.dataset.fi]; b.className = 'fl ' + (f.owner === this.me ? 'own' : f.owner === 1 - this.me ? 'en' : '') + (f.contested ? ' con' : ''); b.title = f.name; });
     const cdUpd = (sel, key, getCost) => document.querySelectorAll(sel).forEach(b => {
-      const k = b.dataset[key], cool = (g.cool[0][k] || 0) - g.time, cost = getCost(k);
-      b.classList.toggle('poor', g.points[0] < cost); b.classList.toggle('cool', cool > 0);
-      const total = key === 'buy' ? UNITS[k].cd : key === 'air' ? g.air.defOf(0, k).cd : ARTY[g.playerFaction].find(a => a.id === k).cd;
+      const k = b.dataset[key], cool = (g.cool[this.me][k] || 0) - g.time, cost = getCost(k);
+      b.classList.toggle('poor', g.points[this.me] < cost); b.classList.toggle('cool', cool > 0);
+      const total = key === 'buy' ? UNITS[k].cd : key === 'air' ? g.air.defOf(this.me, k).cd : ARTY[g.playerFaction].find(a => a.id === k).cd;
       b.querySelector('.cdbar').style.width = cool > 0 ? `${cool / total * 100}%` : '0';
     });
     cdUpd('[data-buy]', 'buy', k => UNITS[k].cost);
     cdUpd('[data-arty]', 'arty', k => ARTY[g.playerFaction].find(a => a.id === k).cost);
-    cdUpd('[data-air]', 'air', k => g.air.defOf(0, k).cost);
+    cdUpd('[data-air]', 'air', k => g.air.defOf(this.me, k).cost);
     this.updateLog();
     this.refreshSel(); this.renderDossier();
-    if (g.over && $('end').hidden) {
+    if (g.over && $('end').hidden && this.drv && this.drv.mode !== 'replay') {
       $('end').hidden = false; $('hud').hidden = true;
       $('endt').textContent = g.over.win ? 'Victory' : 'Defeat';
+      $('replay').hidden = !(this.drv && this.drv.rec && this.drv.rec.end > 60);
       $('endp').textContent = g.over.win ? `The ${FACTIONS[g.aiFaction].short} line has collapsed. The valley is yours after ${m} minutes of fighting.` : `Your reserves are spent. The ${FACTIONS[g.aiFaction].short} hold the valley.`;
+      $('endstats').innerHTML = this.endStats(g);
+      if (g.over.quit !== undefined) $('endp').textContent = g.over.quit === this.me ? 'You left the battle.' : 'The other commander has left the battle. The field is yours.';
+      $('rematch').hidden = !!g.campaign || g.pvp; $('again').textContent = g.campaign ? 'Back to headquarters' : 'Main menu';
+      if (g.campaign && !g.harvested) { g.harvested = true; const res = Campaign.harvest(g); $('endp').textContent += ` Your company receives ${res.gain} supplies.` + (Campaign.data.over ? ' The campaign is over.' : res.win ? ` Next: ${Campaign.battle().name}.` : ' The battle will have to be fought again.'); }
+      if (this.onBattleEnd) this.onBattleEnd(g);
     }
+  }
+  endStats(g) {
+    const me = FACTIONS[g.playerFaction].short, en = FACTIONS[g.aiFaction].short, cv = g.civ, L = g.logi, a = g.playerTeam, b = 1 - a, c = cv.conduct(a);
+    const word = c >= 90 ? 'Clean. The villages will remember who spared them.' : c >= 70 ? 'Hard, but within the laws of war.' : c >= 45 ? 'Heavy-handed. Civilians paid for this battle.' : 'Ruthless. An inquiry will follow.';
+    const row = (k, a, b) => `<span>${k}</span><b>${a}</b><b>${b}</b>`;
+    return `<span class="h"></span><span class="h">${esc(me)}</span><span class="h">${esc(en)}</span>` +
+      row('Men killed', g.dead[a] - L.saved[a], g.dead[b] - L.saved[b]) + row('Wounded saved by medics', L.saved[a], L.saved[b]) + row('Vehicles lost', g.vlost[a], g.vlost[b]) +
+      row('Civilians killed', cv.killed[a], cv.killed[b]) + `<span>Civilians who got away</span><b>${cv.escaped}</b><b></b>` +
+      `<div class="cs"><b>${c}</b>Conduct · ${word}</div>`;
   }
   // battle log: entries are created once and kept, so their slide-in plays once instead of restarting every frame
   updateLog() {
@@ -598,7 +654,7 @@ class UI {
     for (const [l, el] of this.logEls) if (!live.includes(l)) { el.remove(); this.logEls.delete(l); }
     live.forEach((l, i) => {
       let el = this.logEls.get(l);
-      if (!el) { el = document.createElement('div'); el.className = l.team === 0 ? 'lb' : l.team === 1 ? 'lr' : ''; el.textContent = l.msg; this.logEls.set(l, el); }
+      if (!el) { el = document.createElement('div'); el.className = l.team === this.me ? 'lb' : l.team === 1 - this.me ? 'lr' : ''; el.textContent = l.msg; this.logEls.set(l, el); }
       if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
       const o = clamp(1.4 - (g.time - l.t) / 16, 0, 1).toFixed(2); if (el.style.opacity !== o) el.style.opacity = o;
     });
@@ -625,12 +681,18 @@ class UI {
     if ((px || py) && !this.pm) this.r.panScreen(px, py);
     if (this.camGo) { const c = this.r.cam, k = Math.min(1, dt * 3.5); c.x += (this.camGo.x - c.x) * k; c.y += (this.camGo.y - c.y) * k; if (Math.hypot(this.camGo.x - c.x, this.camGo.y - c.y) < 2) this.camGo = null; }
     if (this.follow) { const s = this.follow, b = s.alive ? s : s.body; if (b) { const k = Math.min(1, dt * 4); this.r.cam.x += (b.x - this.r.cam.x) * k; this.r.cam.y += (b.y - this.r.cam.y) * k; } }
-    if (!this.paused && !this.game.over) {
+    const D = this.drv;
+    if (D && this.seekTo > this.game.tick) { // replay fast-forward: as many ticks as fit in a frame
+      const t0 = performance.now(); while (this.game.tick < this.seekTo && performance.now() - t0 < 40 && D.step()) {}
+      if (this.game.tick >= this.seekTo || D.done) this.seekTo = 0; this.acc = 0;
+    } else if (D && !this.paused && !this.game.over) {
       this.acc += dt * this.speed;
-      const step = 1 / 30; let n = 0;
-      while (this.acc >= step && n++ < 8) { this.game.update(step); this.acc -= step; }
-      if (n >= 8) this.acc = 0;
+      const step = TICK, cap = D.mode === 'replay' ? 20 : 8; let n = 0, stalled = false;
+      while (this.acc >= step && n++ < cap) { if (!D.step()) { stalled = true; this.acc = Math.min(this.acc, step * 2); break; } this.acc -= step; }
+      if (n >= cap) this.acc = 0;
+      if (D.linked) { D.stallT = stalled ? D.stallT + dt : 0; $('stalltag').hidden = D.stallT < 1; }
     }
+    if (D && D.mode === 'replay') this.replayTick();
     if (this.game.fogPolys !== this.lastPolys) { this.lastPolys = this.game.fogPolys; this.r.updateFog(); }
     this.r.draw(this, dt); this.drawDeployZone();
     this.hudT = (this.hudT || 0) - dt;

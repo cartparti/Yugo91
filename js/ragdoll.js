@@ -161,6 +161,6 @@ Object.assign(Renderer.prototype, {
     E.set(M.subarray(16, 32)); // torso frame carries what is strapped to his back
     if (b.at && st.atk) cw.pushM(st.atk, E, A, B, C, st.col, st.helm, st.K);
     if (b.sl) cw.pushM('radio', E, A, B, C, st.col, st.helm, st.K);
-    cw.pushM(st.gun || 'm70ab2', rd.wcache, A, B, C, st.col, st.helm, st.K);
+    if (!b.civ) cw.pushM(st.gun || 'm70ab2', rd.wcache, A, B, C, st.col, st.helm, st.K);
   },
 });

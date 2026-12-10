@@ -12,8 +12,9 @@ function coverVs(x, y, sx, sy) {
   const map = G.map, i0 = map.idx(x, y), t0 = map.t[i0], D = dist(x, y, sx, sy);
   let own = TP[t0].cover, src = own < 0.9 ? t0 : null;
   if (t0 === T.BUILDING) { if (map.bid[map.idx(sx, sy)] === map.bid[i0]) { own = 1; src = null; } else own = 0.3; }
+  if (map.dug && map.dug[i0] && own > 0.36) { own = 0.36; src = 'trench'; }
   COVER_SRC = null;
-  if (D < 4) { COVER_SRC = src !== null ? COVER_NAME[src] || TP[src].n.toLowerCase() : null; return own; }
+  if (D < 4) { COVER_SRC = src === 'trench' ? 'trench' : src !== null ? COVER_NAME[src] || TP[src].n.toLowerCase() : null; return own; }
   const ux = (sx - x) / D, uy = (sy - y) / D, h0 = map.h[i0], bS = map.bid[map.idx(sx, sy)];
   // the line a bullet travels, from shoulder height of the shooter to the man's chest
   const slope = (map.h[map.idx(sx, sy)] + 1.5 - (h0 + 0.9)) / D;
@@ -40,7 +41,7 @@ function coverVs(x, y, sx, sy) {
   }
   let m = Math.min(own, edge);
   if (own < 0.95 && edge < 0.95) m *= 0.9;
-  COVER_SRC = edge <= own ? esrc : (src !== null ? COVER_NAME[src] || TP[src].n.toLowerCase() : null);
+  COVER_SRC = edge <= own ? esrc : src === 'trench' ? 'trench' : (src !== null ? COVER_NAME[src] || TP[src].n.toLowerCase() : null);
   return m;
 }
 // smaller target: a man flat on the ground or kneeling is harder to hit

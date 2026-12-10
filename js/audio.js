@@ -76,6 +76,7 @@ class Sfx {
       case 'bigboom': this.burst(t, 2.0, 260, 0.6, 1.0 * att, 'lowpass'); this.tone(t, 0.9, 60, 25, 0.8 * att); break;
       case 'ricochet': this.tone(t, 0.25, 2400, 900, 0.12 * att, 'triangle'); break;
       case 'whistle': this.tone(t, 1.4, 1400, 500, 0.08 * att); break;
+      case 'flare': this.burst(t, 0.12, 900, 0.8, 0.25 * att, 'lowpass'); this.tone(t + 0.1, 1.2, 1800, 2400, 0.03 * att, 'sine'); break;
       case 'rocketin': this.burst(t, 1.3, 3000, 1.5, 0.15 * att, 'bandpass', 800); break;
       case 'hit': this.burst(t, 0.07, 420, 1.2, 0.25 * att, 'lowpass'); this.tone(t, 0.09, 140, 60, 0.12 * att); break;
       case 'groan': if (d < 420) this.voice(t, rand(0.35, 0.7), rand(130, 175), 0.7, 0.16 * att); break;

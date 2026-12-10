@@ -5,50 +5,64 @@ let G = null;
 class Game {
   constructor(opts) {
     this.gfx = opts.gfx || "high";
-    G = this;
-    this.playerFaction = opts.faction; this.aiFaction = opts.faction === 'FNA' ? 'KTO' : 'FNA';
-    this.playerTeam = 0; this.diff = opts.diff;
+    G = this; UID = 1; AirOps.uid = 0; this.tick = 0;
+    // the battle's own dice: seeded, so a replay or a linked machine rolls the same numbers
+    this.rng = mulberry32(((opts.seed || 1) * 2654435761) ^ 0x9e3779b9);
+    this.pvp = !!opts.pvp; this.facs = [opts.faction, opts.faction === 'FNA' ? 'KTO' : 'FNA'];
+    this.playerTeam = opts.pvp ? opts.pvp.me : 0; this.diff = this.pvp ? 1 : opts.diff;
+    this.playerFaction = this.facs[this.playerTeam]; this.aiFaction = this.facs[1 - this.playerTeam];
     this.seed = opts.seed || 1; this.gore = opts.gore || 'full'; this.blastCtx = null;
     this.map = new GameMap(opts.seed);
+    const rng0 = RNG; RNG = this.rng;
     this.time = 0; this.squads = []; this.vehicles = []; this.units = [];
     this.proj = []; this.fx = []; this.tracers = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
     this.strikes = []; this.ghosts = new Map(); this.air = new AirOps(this);
+    this.hour0 = opts.hour; this.weather = opts.weather || 'clear';
     const SZ = BATTLE_SIZE[opts.size] || BATTLE_SIZE.std; this.size = opts.size || 'std'; this.ins = opts.ins || 'line'; this.hour = opts.hour || 'noon';
-    this.points = [SZ.cp * (this.ins === 'advance' ? 1.15 : 1), SZ.cp]; this.tickets = [SZ.tickets, SZ.tickets]; this.over = null;
-    this.cool = [{}, {}];
+    this.points = [SZ.cp * (this.ins === 'advance' ? 1.15 : 1), SZ.cp]; this.tickets = [SZ.tickets, SZ.tickets]; this.tickets0 = [SZ.tickets, SZ.tickets]; this.over = null;
+    this.cool = [{}, {}]; this.dead = [0, 0]; this.vlost = [0, 0];
     this.visionT = 0; this.fogPolys = [];
     this.logs = [];
-    this.ai = new AICommander(1, this.aiFaction, opts.diff);
+    this.wx = new WeatherSim(this, this.weather, this.hour);
+    this.logi = new Logistics(this);
+    this.civ = new Civilians(this);
+    this.ai = this.pvp ? null : new AICommander(1, this.facs[1], opts.diff);
     // starting forces
-    const fac = [this.playerFaction, this.aiFaction];
+    const fac = this.facs;
     const forces = [opts.force && opts.force.length ? opts.force : startForce(fac[0], this.size), startForce(fac[1], this.size)];
     for (const team of [0, 1]) forces[team].forEach((type, i) => {
       const n = forces[team].length, adv = team === 0 && this.ins === 'advance';
       const x = adv ? 22 + (i % 3) * 14 : team === 0 ? 70 + (i % 2) * 30 : this.map.W - 70 - (i % 2) * 30;
       const y = this.map.H * (n > 6 ? 0.18 : 0.3) + i * (this.map.H * (n > 6 ? 0.64 : 0.4) / n);
       const u = this.spawn(team, type, x, y, false);
+      if (team === 0 && opts.roster) applyCampaignRecord(u, opts.roster[i]);
       if (adv) u.order(x + 70 + rand(0, 30), y + rand(-15, 15), 'move');
     });
     // set-piece and infiltration battles open with a deployment phase: the clock waits while the player places his men
     this.deploy = this.ins === 'setpiece' || this.ins === 'dawn' ? { zone: this.map.W * (this.ins === 'dawn' ? 0.4 : 0.27) } : null;
     if (this.ins === 'dawn') { this.infilT = 100; for (const u of this.units) if (u.team === 0) { u.stealth0 = u.stealth; u.stealth *= 0.5; } }
     this.rebuildLists();
+    // a campaign battle opens with the front line where the last one left it
+    this.campaign = !!opts.campaign; if (opts.enemyK) this.points[1] *= opts.enemyK;
+    if (opts.held) { const fl = this.map.flags.slice().sort((a, b) => a.x - b.x); fl.slice(0, opts.held[0]).forEach(f => { f.owner = 0; f.prog = 100; }); fl.slice(fl.length - opts.held[1]).forEach(f => { if (f.owner < 0) { f.owner = 1; f.prog = -100; } }); }
+    RNG = rng0;
   }
   // move a unit during the deployment phase: anywhere passable inside the zone
   deployMove(u, x, y) {
-    if (!this.deploy || u.team !== 0) return false;
-    x = clamp(x, 12, this.deploy.zone - 6); y = clamp(y, 12, this.map.H - 12);
+    if (!this.deploy) return false;
+    const W = this.map.W, z0 = u.team === 0 ? 12 : W - this.deploy.zone + 6, z1 = u.team === 0 ? this.deploy.zone - 6 : W - 12;
+    x = clamp(x, z0, z1); y = clamp(y, 12, this.map.H - 12);
     const mi = u.kind === 'veh' ? u.def.move : 'foot', pi = this.map.nearestPassable(this.map.idx(x, y), MOVE_IDX[mi]);
-    const nx = (pi % this.map.gw) * CS + CS / 2, ny = ((pi / this.map.gw) | 0) * CS + CS / 2; if (nx > this.deploy.zone) return false;
+    const nx = (pi % this.map.gw) * CS + CS / 2, ny = ((pi / this.map.gw) | 0) * CS + CS / 2; if (nx < z0 - 6 || nx > z1 + 6) return false;
     const dx = nx - u.x, dy = ny - u.y; u.x = nx; u.y = ny;
     if (u.soldiers) for (const s of u.soldiers) { s.x += dx; s.y += dy; s.tx += dx; s.ty += dy; s.moving = false; }
     if (u.path) u.path = null; if (u.stop) u.stop(); return true;
   }
   beginBattle() { if (!this.deploy) return; this.deploy = null; this.log('The battle has begun.', 0); }
   teamName(t) { return t === this.playerTeam ? FACTIONS[this.playerFaction].short : FACTIONS[this.aiFaction].short; }
-  factionOf(t) { return t === 0 ? this.playerFaction : this.aiFaction; }
+  factionOf(t) { return this.facs[t]; }
   log(msg, team) { this.logs.unshift({ msg, t: this.time, team }); if (this.logs.length > 8) this.logs.pop(); }
-  rebuildLists() { this.squads = this.squads.filter(s => s.alive); this.vehicles = this.vehicles.filter(v => v.alive); this.units = [...this.squads, ...this.vehicles]; }
+  rebuildLists() { for (const u of this.units) if (!u.alive && u.team === 0 && !(this.deadUnits || (this.deadUnits = [])).includes(u)) this.deadUnits.push(u); this.squads = this.squads.filter(s => s.alive); this.vehicles = this.vehicles.filter(v => v.alive); this.units = [...this.squads, ...this.vehicles]; }
   spawn(team, type, x, y, moveIn = true) {
     const def = UNITS[type]; let u;
     const mi = def.kind === 'veh' ? def.move : 'foot';
@@ -108,11 +122,11 @@ class Game {
     const seen = this.visibleArea(x, y, team), spread = a.spread * (seen ? 1 : 1.6);
     for (let i = 0; i < a.rounds; i++) {
       const r = Math.sqrt(RNG()) * spread, an = rand(0, TAU);
-      this.strikes.push({ t: this.time + a.delay + i * a.interval * rand(0.7, 1.3), x: x + Math.cos(an) * r, y: y + Math.sin(an) * r, he: a.he, team, rocket: a.rocket });
+      this.strikes.push({ t: this.time + a.delay + i * a.interval * rand(0.7, 1.3), x: x + Math.cos(an) * r, y: y + Math.sin(an) * r, he: a.he, team, rocket: a.rocket, illum: a.illum });
     }
     this.fx.push({ type: 'artyMark', x, y, r: spread, t: 0, life: a.delay + a.rounds * a.interval + 1, team });
     if (team === this.playerTeam) { this.log(`${a.name}: fire mission confirmed${seen ? '' : ' (unobserved, wider spread)'}, ${a.delay}s.`, team); this.sound('radio', x, y, true); }
-    else if (this.visibleArea(x, y, 0)) this.log('Incoming artillery!', 1);
+    else if (!a.illum && this.visibleArea(x, y, 0)) this.log('Incoming artillery!', 1);
     return true;
   }
   // ---------- vision ----------
@@ -123,24 +137,24 @@ class Game {
     return false;
   }
   updateVision() {
-    const map = this.map;
+    const map = this.map, wx = this.wx;
     const observers = [[], []];
     for (const u of this.units) if (u.alive) observers[u.team].push(u);
     for (const u of this.units) {
       if (!u.alive) continue;
       const other = 1 - u.team;
       if (u.kind === 'veh') {
-        const conceal = TP[map.typeAt(u.x, u.y)].conceal * (u.reveal > 0 ? 2.5 : 1) * (u.speed > 1 ? 1.3 : 1);
+        const conceal = TP[map.typeAt(u.x, u.y)].conceal * (u.reveal > 0 ? 2.5 : 1) * (u.speed > 1 ? 1.3 : 1), lk = wx.sightAt(u.x, u.y) * (wx.night && u.reveal > 0 ? 2 : 1);
         let v = false;
-        for (const o of observers[other]) { const d = dist(o.x, o.y, u.x, u.y); if (d > o.sight * Math.min(conceal, 1.6)) continue; const oz = o.kind === 'veh' ? 2.4 : 1.6; if (map.los(o.x, o.y, oz, u.x, u.y, 2.2)) { v = true; break; } }
+        for (const o of observers[other]) { const d = dist(o.x, o.y, u.x, u.y); if (d > o.sight * Math.min(conceal, 1.6) * lk) continue; const oz = o.kind === 'veh' ? 2.4 : 1.6; if (map.los(o.x, o.y, oz, u.x, u.y, 2.2)) { v = true; break; } }
         u._vis = u._vis || [false, false]; u._vis[other] = v;
       } else {
         let any = false;
         for (const s of u.soldiers) {
           if (!s.alive) continue;
-          const conceal = TP[map.typeAt(s.x, s.y)].conceal * u.stealth * (s.reveal > 0 ? 3 : 1) * (s.moving ? 1.25 : 1) * (u.state !== 'ok' ? 0.8 : 1);
+          const conceal = TP[map.typeAt(s.x, s.y)].conceal * u.stealth * (s.reveal > 0 ? 3 : 1) * (s.moving ? 1.25 : 1) * (u.state !== 'ok' ? 0.8 : 1), lk = wx.sightAt(s.x, s.y) * (wx.night && s.reveal > 0 ? 1.8 : 1);
           let v = false;
-          for (const o of observers[other]) { const d = dist(o.x, o.y, s.x, s.y); if (d < 40 || (d < o.sight * Math.min(conceal, 1.8) && map.los(o.x, o.y, o.kind === 'veh' ? 2.4 : 1.6, s.x, s.y, 1.4))) { v = true; break; } }
+          for (const o of observers[other]) { const d = dist(o.x, o.y, s.x, s.y); if (d < 40 * Math.max(lk, 0.6) || (d < o.sight * Math.min(conceal, 1.8) * lk && map.los(o.x, o.y, o.kind === 'veh' ? 2.4 : 1.6, s.x, s.y, 1.4))) { v = true; break; } }
           s._vis = s._vis || [false, false]; s._vis[other] = v; any = any || v;
         }
         u._vis = u._vis || [false, false]; u._vis[other] = any;
@@ -157,8 +171,8 @@ class Game {
     for (const u of this.units) {
       if (!u.alive) continue;
       const N = u.kind === 'veh' ? 96 : 72, r = new Float32Array(N), z = u.kind === 'veh' ? 2.4 : 1.7;
-      for (let k = 0; k < N; k++) r[k] = map.castRay(u.x, u.y, z, k / N * TAU, u.sight);
-      this.fogPolys.push({ x: u.x, y: u.y, r, range: u.sight, team: u.team });
+      const R = u.sight * Math.max(wx.sightK, 0.3); for (let k = 0; k < N; k++) r[k] = map.castRay(u.x, u.y, z, k / N * TAU, R);
+      this.fogPolys.push({ x: u.x, y: u.y, r, range: R, team: u.team });
     }
   }
   // ---------- combat helpers ----------
@@ -193,8 +207,8 @@ class Game {
   // men who see a grenade coming scatter away from it, each after his own reaction time
   danger(x, y, r, fromTeam) {
     for (const sq of this.squads) { if (sq.team === fromTeam || dist(sq.x, sq.y, x, y) > r + 25) continue;
-      for (const s of sq.soldiers) { if (!s.alive || Math.random() > 0.75) continue; const d = dist(s.x, s.y, x, y); if (d > r) continue;
-        const a = d > 0.3 ? Math.atan2(s.y - y, s.x - x) : Math.random() * TAU, ex = x + Math.cos(a) * (r + rand(2, 4)), ey = y + Math.sin(a) * (r + rand(2, 4));
+      for (const s of sq.soldiers) { if (!s.alive || RNG() > 0.75) continue; const d = dist(s.x, s.y, x, y); if (d > r) continue;
+        const a = d > 0.3 ? Math.atan2(s.y - y, s.x - x) : RNG() * TAU, ex = x + Math.cos(a) * (r + rand(2, 4)), ey = y + Math.sin(a) * (r + rand(2, 4));
         if (this.map.passable(ex, ey, 'foot')) s.evade = { x: ex, y: ey, t0: this.time + s.react * 0.6, t1: this.time + 2.6 }; } }
   }
   hitVehicle(v, fx, fy, pen, dmg, src, wname) {
@@ -225,7 +239,7 @@ class Game {
     v.alive = false;
     this.wrecks.push({ x: v.x, y: v.y, hd: v.hd, tr: v.tr, def: v.def, type: v.type, t: 0, faction: v.faction, team: v.team, pop: v.def.model === 'tank' && RNG() < 0.45, born: this.time });
     this.explode(v.x, v.y, { r: 7, dmg: 70 }, v, true);
-    this.tickets[v.team] = Math.max(0, this.tickets[v.team] - Math.round(v.def.cost / 18));
+    this.tickets[v.team] = Math.max(0, this.tickets[v.team] - Math.round(v.def.cost / 18)); this.vlost[v.team]++;
     const by = src && src.squad ? src.squad.name : src && src.name ? src.name : 'artillery';
     this.log(`${this.teamName(v.team)} ${v.name} destroyed by ${wname || by}.`, v.team);
     if (v.def.model !== 'truck' && RNG() < 0.55) { const c = this.spawn(v.team, 'crew', v.x + 4, v.y + 4, false); c.name = `${v.name} crew`; c.morale = 30; c.bn = v.bn; }
@@ -234,9 +248,11 @@ class Game {
     const bc = this.blastCtx;
     this.bodies.push({ x: s.x, y: s.y, a: s.face + rand(-0.6, 0.6), c: s.col, h: s.helmet, t: this.time, dir: RNG() < 0.5 ? 1 : -1, wk: s.w.type, sl: s.role === 'Squad leader', at: !!s.at, sc: s.sc || 1, s, bx: bc ? bc.x : undefined, by: bc ? bc.y : undefined, br: bc ? bc.r : 0, crush: bc && bc.crush, site: s.p.died && s.p.died.site, ha: s.lastHitA, face: s.face }); s.body = this.bodies[this.bodies.length - 1];
     if (this.bodies.length > 400) this.bodies.shift();
-    this.tickets[s.team] = Math.max(0, this.tickets[s.team] - 1);
+    this.tickets[s.team] = Math.max(0, this.tickets[s.team] - 1); if (s.squad.def.cost > 0 || s.role === 'Crewman') this.dead[s.team]++;
     const sq = s.squad; sq.morale -= 9; sq.suppress(12);
-    if (s.team === this.playerTeam && s.p.died) this.log(`✝ ${RANK_ABBR[s.p.rank] || s.p.rank} ${s.p.first} ${s.p.last} (${s.p.age}) — ${s.p.died.cause[0].toLowerCase() + s.p.died.cause.slice(1)}.`, s.team);
+    const down = this.logi.down(s);
+    if (down && s.team === this.playerTeam) this.log(`✚ ${RANK_ABBR[s.p.rank] || s.p.rank} ${s.p.first} ${s.p.last} is down, wounded in the ${(s.p.wounds[s.p.wounds.length - 1] || {}).site || 'body'}.${s.squad.soldiers.some(m => m.alive && m.role === 'Medic') ? '' : ' His squad has no medic.'}`, s.team);
+    else if (s.team === this.playerTeam && s.p.died) this.log(`✝ ${RANK_ABBR[s.p.rank] || s.p.rank} ${s.p.first} ${s.p.last} (${s.p.age}) — ${s.p.died.cause[0].toLowerCase() + s.p.died.cause.slice(1)}.`, s.team);
     if (!sq.live.length && sq.def.cost > 0) this.log(`${this.teamName(sq.team)} ${sq.name} wiped out.`, sq.team);
     // the men around him flinch and lose their nerve
     for (const o of this.squads) { if (o.team !== s.team || dist(o.x, o.y, s.x, s.y) > 30) continue; for (const m of o.soldiers) { if (!m.alive) continue; const d = dist(m.x, m.y, s.x, s.y); if (d < 12) { m.fear = Math.min(100, m.fear + (30 * (1 - d / 12) + 8) / m.courage); m.startleT = this.time; m.poseT = Math.min(m.poseT, m.react); } } }
@@ -281,12 +297,13 @@ class Game {
       const b = map.bid[map.idx(px, py)]; if (b >= 0) hitB.add(b);
     }
     for (const b of hitB) {
-      const bd = map.buildings[b], wasOk = bd.hp >= bd.maxhp * 0.6;
+      const bd = map.buildings[b], wasOk = bd.hp >= bd.maxhp * 0.6, wasDead = bd.dead;
       const bdm = he.dmg * (small ? 0.4 : 1) * rand(0.6, 1.2);
-      map.damageBuilding(b, bdm, this);
+      map.damageBuilding(b, bdm, this); if (bd.dead && !wasDead && src) bd.killedBy = src.team !== undefined ? src.team : src.squad ? src.squad.team : -1;
       this.fx.push({ type: 'bhit', b, x, y, dmg: bdm, t: 0, life: 0.05 });
       if (!bd.dead && wasOk && bd.hp < bd.maxhp * 0.6) this.repaint(bd.cx - 1, bd.cy - 1, bd.cx + bd.w + 1, bd.cy + bd.h + 1);
     }
+    this.civ.blast(x, y, r, src, hitB);
     // trees: fell some forest cells to rubble? keep simple: big shells clear forest
     if (r >= 14) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const i = map.idx(x + dx * CS, y + dy * CS); if (map.t[i] === T.FOREST && RNG() < 0.4) { map.t[i] = T.RUBBLE; this._treesDirty = true; } }
     if (this._treesDirty) { this._treesDirty = false; map.rebuildCosts(); const cx = Math.floor(x / CS), cy = Math.floor(y / CS); this.repaint(cx - 2, cy - 2, cx + 3, cy + 3); }
@@ -297,8 +314,9 @@ class Game {
     for (const sq of this.squads) for (const s of sq.soldiers) if (s.alive && s.x >= b.cx * CS && s.x < (b.cx + b.w) * CS && s.y >= b.cy * CS && s.y < (b.cy + b.h) * CS) { this.blastCtx = { x: s.x, y: s.y, r: 2, w: 'falling masonry', crush: true }; s.hit(rand(30, 90), null); this.blastCtx = null; }
     this.repaint(b.cx - 1, b.cy - 1, b.cx + b.w + 1, b.cy + b.h + 1);
   }
-  repaint(cx0, cy0, cx1, cy1) { if (this.onRepaint) this.onRepaint({ cx0: Math.max(0, cx0), cy0: Math.max(0, cy0), cx1: Math.min(this.map.gw, cx1), cy1: Math.min(this.map.gh, cy1) }); }
-  sound(kind, x, y, force) { if (this.onSound) this.onSound(kind, x, y, force); }
+  repaint(cx0, cy0, cx1, cy1) { if (this.onRepaint) this.outside(() => this.onRepaint({ cx0: Math.max(0, cx0), cy0: Math.max(0, cy0), cx1: Math.min(this.map.gw, cx1), cy1: Math.min(this.map.gh, cy1) })); }
+  outside(fn) { const p = RNG; RNG = Math.random; try { return fn(); } finally { RNG = p; } }
+  sound(kind, x, y, force) { if (this.onSound) this.outside(() => this.onSound(kind, x, y, force)); }
   // ---------- main update ----------
   update(dt) {
     if (this.over || this.deploy) return;
@@ -307,23 +325,29 @@ class Game {
     if (this.infilT && this.time > this.infilT) { this.infilT = 0; for (const u of this.units) if (u.stealth0) u.stealth = u.stealth0; this.log('First light is gone. The enemy can see you as well as you see him.', 0); }
     // economy
     const owned = [0, 0]; for (const f of this.map.flags) if (f.owner >= 0) owned[f.owner]++;
-    const mult = [1, [0.75, 1, 1.35][this.diff]];
-    for (const t of [0, 1]) this.points[t] += dt * (3 + owned[t] * 1.6) * mult[t];
+    const mult = this.pvp ? [1, 1] : [1, [0.75, 1, 1.35][this.diff]];
+    this.vkT = (this.vkT || 0) - dt; if (this.vkT <= 0) { this.vkT = 3; this.inc = [0, 0]; for (const f of this.map.flags) if (f.owner >= 0) { f.vk = this.civ.villageK(f); this.inc[f.owner] += f.vk; } }
+    for (const t of [0, 1]) this.points[t] += dt * (3 + (this.inc ? this.inc[t] : owned[t]) * 1.6) * mult[t];
     const diff = owned[0] - owned[1];
     if (diff !== 0) { const loser = diff > 0 ? 1 : 0; this.tickets[loser] = Math.max(0, this.tickets[loser] - dt * Math.abs(diff) * 0.22); }
     // vision
     this.visionT -= dt;
     if (this.visionT <= 0) { this.visionT = 0.25; this.updateVision(); }
-    this.ai.update(dt);
+    if (this.ai) this.ai.update(dt);
     for (const s of this.squads) if (s.alive) s.update(dt);
+    this.obst = this.civ.cars.some(c => c.alive && c.state !== 'gone') ? this.vehicles.concat(this.civ.cars.filter(c => c.alive && c.state !== 'gone')) : this.vehicles;
     for (const v of this.vehicles) if (v.alive) v.update(dt);
     this.air.update(dt);
+    this.wx.update(dt);
+    this.logi.update(dt);
+    this.civ.update(dt);
     // projectiles
     for (const p of this.proj) { p.t += dt; if (p.kind === 'rocket') { p.trail -= dt; if (p.trail <= 0) { p.trail = 0.03; const k = p.t / p.T; this.smoke.push({ x: lerp(p.x0, p.x1, k), y: lerp(p.y0, p.y1, k), vx: 0, vy: 0, r: 0.8, g: 1.2, t: 0, life: 1.6, c: 215 }); } } if (p.t >= p.T) { p.done = true; p.onHit(); } }
     this.proj = this.proj.filter(p => !p.done);
     // artillery strikes
     for (const s of this.strikes) {
       if (!s.whistled && this.time > s.t - 1.4) { s.whistled = true; this.sound(s.rocket ? 'rocketin' : 'whistle', s.x, s.y); }
+      if (this.time >= s.t && s.illum) { s.done = true; this.wx.flare(s.team, s.x, s.y); continue; }
       if (this.time >= s.t) { s.done = true; this.explode(s.x, s.y, s.he, { name: 'artillery', team: s.team }); }
     }
     this.strikes = this.strikes.filter(s => !s.done);
@@ -346,8 +370,7 @@ class Game {
     }
     // cleanup
     if (this.units.some(u => !u.alive)) this.rebuildLists();
-    if (this.tickets[0] <= 0) this.over = { win: false };
-    else if (this.tickets[1] <= 0) this.over = { win: true };
+    if (this.tickets[0] <= 0 || this.tickets[1] <= 0) { const w = this.tickets[0] <= 0 ? 1 : 0; this.over = { win: w === this.playerTeam, winner: w }; }
   }
 }
 
@@ -380,9 +403,12 @@ class AICommander {
       if (ok) this.next = null;
     }
     if ((g.cool[team][this.next] || 0) > g.time) this.next = null;
+    // at night the AI lights up the fight its men are in
+    if (g.wx.night && RNG() < 0.12) { const il = ARTY[this.faction].find(a => a.illum); const busy = mine.find(u => u.kind === 'squad' && u.th && g.time - u.fireT < 6);
+      if (il && busy && g.points[team] > il.cost + 60 && (g.cool[team][il.id] || 0) < g.time && !g.wx.flares.some(f => f.team === team && dist(f.x, f.y, busy.th.x, busy.th.y) < 140)) g.callArty(team, il.id, busy.th.x, busy.th.y); }
     // artillery
     if (this.artyT <= 0) {
-      const arts = ARTY[this.faction].filter(a => g.points[team] > a.cost + 120 && (g.cool[team][a.id] || 0) < g.time);
+      const arts = ARTY[this.faction].filter(a => !a.illum && g.points[team] > a.cost + 120 && (g.cool[team][a.id] || 0) < g.time);
       if (arts.length) {
         let best = null, bs = 2;
         for (const e of g.units) {
@@ -397,8 +423,10 @@ class AICommander {
     // orders
     const flags = g.map.flags;
     const want = flags.map(f => ({ f, prio: f.owner === team ? 0.3 : f.owner === -1 ? 1 : 1.3 }));
+    g.logi.aiOrders(team, mine);
     for (const u of mine) {
       if (u.kind === 'squad' && (u.state === 'broken' || u.def.cost === 0)) continue;
+      if ((u.kind === 'veh' && u.def.supply) || u.engTask || (u.eng && (u.eng.mines > 0 || RNG() < 0.5))) continue;
       if (u.kind === 'squad' && this.flank(u, mine)) continue;
       if (u.path) continue;
       if (u.kind === 'veh' && u.immobile) continue;

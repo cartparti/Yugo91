@@ -8,7 +8,7 @@ class AirOps {
   defOf(team, id) { return (AIR[this.g.factionOf(team)] || []).find(a => a.id === id); }
   // a troop landing needs ground a man can stand on; strikes and gunships can go anywhere on the map
   canTarget(team, id, x, y) {
-    const d = this.defOf(team, id), m = this.g.map; if (!d || !m.inside(x, y)) return false;
+    const d = this.defOf(team, id), m = this.g.map; if (!d || !m.inside(x, y) || (this.g.wx && !this.g.wx.airOk(d.kind))) return false;
     return d.kind === 'lift' || d.kind === 'drop' ? m.passable(x, y, 'foot') : true;
   }
   call(team, id, x, y) {
@@ -22,7 +22,7 @@ class AirOps {
     this.craft.push(c);
     const eta = Math.round(dist(sx, sy, x, y) / d.speed);
     if (team === g.playerTeam) { g.log(`${d.name} inbound, about ${eta}s out.`, team); g.sound('radio', x, y, true); }
-    else if (g.visibleArea(x, y, g.playerTeam) || RNG() < 0.5) g.log(`Enemy aircraft reported: ${d.name.split(' ')[0]} heading in.`, 1);
+    else if (RNG() < 0.5 || g.visibleArea(x, y, g.playerTeam)) g.log(`Enemy aircraft reported: ${d.name.split(' ')[0]} heading in.`, 1);
     return true;
   }
   update(dt) {
@@ -159,7 +159,7 @@ class AirOps {
   // the AI's air arm: hit what it can see of the player, or put troops on a flag it wants
   aiUse(team) {
     const g = this.g, list = AIR[g.factionOf(team)] || []; if (!list.length) return false;
-    const ready = list.filter(a => g.points[team] >= a.cost + 120 && !((g.cool[team][a.id] || 0) > g.time)); if (!ready.length) return false;
+    const ready = list.filter(a => (!g.wx || g.wx.airOk(a.kind)) && g.points[team] >= a.cost + 120 && !((g.cool[team][a.id] || 0) > g.time)); if (!ready.length) return false;
     const a = pick(ready);
     if (a.kind === 'lift' || a.kind === 'drop') {
       const f = g.map.flags.filter(f => f.owner !== team).sort((p, q) => dist(p.x, p.y, team === 0 ? 0 : g.map.W, p.y) - dist(q.x, q.y, team === 0 ? 0 : g.map.W, q.y))[0];

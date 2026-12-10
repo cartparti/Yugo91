@@ -81,8 +81,10 @@ function shortName(s) { const p = s.p; return p ? `${RANK_ABBR[p.rank] || ''} ${
 function clockStr(t) { const s = Math.floor(BATTLE_START + t), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; }
 
 const WOUND_SITES = [['head', 7], ['neck', 3], ['chest', 20], ['abdomen', 14], ['left arm', 11], ['right arm', 11], ['left leg', 16], ['right leg', 16], ['pelvis', 4]];
-function woundSite() { return wChoice(Math.random, WOUND_SITES); }
+function woundSite() { return wChoice(RNG, WOUND_SITES); }
 function conditionOf(s) {
+  if (!s.alive && s.p.evac) return { k: 'evac', t: 'Evacuated to the aid post' };
+  if (!s.alive && s.p.down) return { k: 'crit', t: 'Down, wounded: needs a medic' };
   if (!s.alive) return { k: 'kia', t: 'Killed in action' };
   if (s.hp > 85) return { k: 'fit', t: 'Fit for duty' };
   if (s.hp > 55) return { k: 'light', t: 'Lightly wounded' };

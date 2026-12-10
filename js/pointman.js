@@ -27,7 +27,7 @@ class PointMan {
     if (this.s) this.release();
     this.s = s; this.sq = s.squad; s.pm = true; this.sq.pmS = s; this.sq.pmFollow = this.sq.pmFollow !== false; this.sq.stop();
     const pw = PM_W[s.wk] || PM_W.m70; this.pw = pw;
-    if (s.mag === undefined) s.mag = pw.mag; if (s.nades === undefined) s.nades = s.w.type === 'mortar' ? 0 : 2;
+    if (s.mag === undefined) { s.mag = s.w.type === 'mortar' ? pw.mag : Math.min(pw.mag, s.ammo); if (s.w.type !== 'mortar') s.ammo -= s.mag; } if (s.nades === undefined) s.nades = s.w.type === 'mortar' ? 0 : 2;
     s.reloadT = 0; this.deadT = 0; this.launcher = false;
     if (s.w.type === 'mortar') { this.pw = PM_W.m57; s.mag = Math.min(s.mag, 8); } // the mortarman fights with his pistol
     this.r.pmCam = true; this.lookA = s.face || this.lookA; this.lookP = 0.1;
@@ -95,7 +95,7 @@ class PointMan {
   }
   cycleStance() { const s = this.s; s.pose = s.pose === 'stand' ? 'crouch' : s.pose === 'crouch' ? 'prone' : 'stand'; $('pmcrouch').textContent = { stand: 'Crouch', crouch: 'Prone', prone: 'Stand' }[s.pose]; }
   toggleFollow() { this.sq.pmFollow = !this.sq.pmFollow; this.sq.slots = null; $('pmfollow').textContent = this.sq.pmFollow ? 'Hold' : 'Follow'; this.ui.flashMsg(this.sq.pmFollow ? 'Squad: on me!' : 'Squad: hold here'); }
-  reload() { const s = this.s; if (s.reloadT > 0 || s.mag >= this.pw.mag) return; s.reloadT = this.pw.rl * (s.fear > 60 ? 1.35 : 1); }
+  reload() { const s = this.s; if (s.reloadT > 0 || s.mag >= this.pw.mag) return; if (s.w.type !== 'mortar' && s.ammo <= 0) { if (s.mag <= 0) this.ui.flashMsg('Out of ammunition: get to a supply truck'); return; } s.reloadT = this.pw.rl * (s.fear > 60 ? 1.35 : 1); }
   // ---------- per frame ----------
   update(dt) {
     const s = this.s, g = this.g, r = this.r, ui = this.ui; if (!s) return;
@@ -158,7 +158,7 @@ class PointMan {
     $('pmvig').style.opacity = clamp((f - 15) / 85, 0, 0.95).toFixed(2);
     $('pmvig').classList.toggle('hurt', s.hp < 45);
     // weapons
-    if (s.reloadT > 0) { s.reloadT -= dt; if (s.reloadT <= 0) { s.mag = this.pw.mag; s.reloadT = 0; } }
+    if (s.reloadT > 0) { s.reloadT -= dt; if (s.reloadT <= 0) { const n = s.w.type === 'mortar' ? this.pw.mag - s.mag : Math.min(this.pw.mag - s.mag, s.ammo); s.mag += n; if (s.w.type !== 'mortar') s.ammo -= n; s.reloadT = 0; } }
     s.cd = Math.max(0, (s.cd || 0) - dt);
     if (this.firing && !g.over && !ui.paused) {
       if (this.launcher) { if (s.cd <= 0) this.fireLauncher(); }
@@ -236,7 +236,7 @@ class PointMan {
     x.classList.toggle('far', d > (this.launcher ? s.at.range : s.w.range) * 1.05 && !this.aimLock); x.classList.toggle('lnch', this.launcher); x.classList.toggle('lock', !!this.aimLock);
     this.hitT = Math.max(0, this.hitT - 1 / 60); this.killT = Math.max(0, (this.killT || 0) - 1 / 60); x.classList.toggle('hit', this.hitT > 0); x.classList.toggle('kill', this.killT > 0);
     this.hudT = (this.hudT || 0) - 1; if (this.hudT > 0 && !force) return; this.hudT = 6;
-    const lw = this.launcher ? s.at.name + ` · ${s.atAmmo} left` : `${s.reloadT > 0 ? 'Reloading…' : s.mag + ' / ' + this.pw.mag}`;
+    const lw = this.launcher ? s.at.name + ` · ${s.atAmmo} left` : `${s.reloadT > 0 ? 'Reloading…' : s.mag + ' / ' + (s.w.type === 'mortar' ? this.pw.mag : s.ammo)}`;
     $('pmammo').innerHTML = `<b>${esc(this.launcher ? '' : (WEAPON_MODEL_NAME[s.kit && s.kit.model] || s.w.name).split(' (')[0])}</b> ${lw}${s.nades ? ` · <span>${s.nades} grenade${s.nades > 1 ? 's' : ''}</span>` : ''}${s.at && s.atAmmo && !this.launcher ? ` · <span>${esc(s.at.name)} ×${s.atAmmo} [2]</span>` : ''}`;
     $('pmnerve').style.width = clamp(100 - s.fear, 2, 100) + '%'; const th = s.squad.th; let cw = '';
     if (th) { const m = coverVs(s.x, s.y, th.x, th.y), k = coverWord(m); cw = k === 'none' ? ' · Exposed' : ` · ${k} cover${COVER_SRC ? ': ' + COVER_SRC : ''}`; }

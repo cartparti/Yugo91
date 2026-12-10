@@ -43,6 +43,8 @@ const WEAPONS = {
   malyutka: { name: '9M14 Malyutka ATGM', type: 'at', range: 900, min: 60, rof: 18, acc: 0.70, pen: 400, dmg: 90, he: { r: 3, dmg: 60 }, ammo: 4, speed: 115, snd: 'rocket', atgm: true },
 };
 
+// rounds a man carries into battle, by weapon type; vehicles' guns by type
+const AMMO_LOAD = { rifle: 240, mg: 700, sniper: 70 }, PISTOL_LOAD = 48, VEH_AMMO = { cannon: 38, autocannon: 110, mg: 220, hmg: 160 };
 // soldier: {w: primary, at: secondary AT, role}
 const S = (role, w, at) => ({ role, w, at });
 
@@ -57,6 +59,8 @@ const UNITS = {
   fna_m80: { f: 'FNA', kind: 'veh', name: 'BVP M-80A', icon: 'ifv', cost: 380, cd: 45, desc: 'Yugoslav infantry fighting vehicle: 30mm M86 cannon and twin Malyutka ATGM rails.', move: 'track', speed: 11, len: 6.4, wid: 2.6, hp: 120, armor: { f: 30, s: 16, r: 12, t: 10 }, sight: 320, guns: ['m86', 'malyutka'], barrel: 2.2, turret: 1.0, model: 'ifv' },
   fna_t55: { f: 'FNA', kind: 'veh', name: 'T-55A', icon: 'tank', cost: 520, cd: 60, desc: 'The workhorse of the federal tank parks. 100mm D-10T gun, 200 mm turret front.', move: 'track', speed: 9.5, len: 6.2, wid: 3.3, hp: 160, armor: { f: 200, s: 80, r: 45, t: 20 }, sight: 300, guns: ['d10t', 'pkt'], barrel: 4.2, turret: 1.4, model: 'tank' },
   fna_m84: { f: 'FNA', kind: 'veh', name: 'M-84', icon: 'tank', cost: 780, cd: 90, desc: 'Yugoslav licence-built T-72M with improved fire control. 125mm smoothbore, stabilised.', move: 'track', speed: 12, len: 6.9, wid: 3.6, hp: 180, armor: { f: 450, s: 85, r: 45, t: 25 }, sight: 340, guns: ['a46', 'pkt'], barrel: 5.0, turret: 1.5, model: 'tank', stab: true },
+  fna_eng: { f: 'FNA', kind: 'squad', name: 'Engineer Squad', icon: 'eng', cost: 150, cd: 30, desc: 'Combat engineers: lay minefields, dig trenches and blow bridges. Carry four mine loads and demolition charges.', men: [S('Squad leader', 'm70'), S('Sapper', 'm70'), S('Sapper', 'm70'), S('Sapper', 'm70', 'zolja'), S('Sapper', 'm70')], eng: { mines: 4, charges: 1 } },
+  fna_supply: { f: 'FNA', kind: 'veh', name: 'TAM-150 Supply Truck', icon: 'sup', cost: 110, cd: 40, desc: 'Ammunition, rockets and grenades. Park it near your squads and vehicles to rearm them. Unarmoured: guard it.', move: 'wheel', speed: 14, len: 7, wid: 2.5, hp: 60, armor: { f: 3, s: 3, r: 3, t: 2 }, sight: 220, guns: [], barrel: 0.1, turret: 0.5, model: 'cargo', supply: 1600 },
   // ---- Kostrava Territorial Defence ----
   kto_militia: { f: 'KTO', kind: 'squad', name: 'Militia Squad', icon: 'inf', cost: 120, cd: 15, desc: 'Locals with whatever the armoury held: M70s, SKS carbines, an old Mauser and an M53 Šarac.', men: [S('Squad leader', 'm70'), S('Rifleman', 'm70'), S('Rifleman', 'm59'), S('Rifleman', 'm59'), S('Rifleman', 'm48'), S('Machine gunner', 'm53')] },
   kto_assault: { f: 'KTO', kind: 'squad', name: 'Volunteer Assault Squad', icon: 'inf', cost: 170, cd: 20, desc: 'Motivated volunteers with RPG-7 and captured Zolja launchers. Good morale.', men: [S('Squad leader', 'm70'), S('Grenadier', 'm70', 'rpg7'), S('Rifleman', 'm70', 'zolja'), S('Rifleman', 'm70'), S('Rifleman', 'm70'), S('Machine gunner', 'm72')], morale: 1.2 },
@@ -64,6 +68,8 @@ const UNITS = {
   kto_at: { f: 'KTO', kind: 'squad', name: 'RPG-7 Team', icon: 'at', cost: 150, cd: 25, desc: 'Two RPG-7 launchers and a spare rocket bag. Deadly at ambush ranges.', men: [S('AT gunner', 'm70', 'rpg7'), S('AT gunner', 'm70', 'rpg7'), S('Ammo bearer', 'm59')] },
   kto_sniper: { f: 'KTO', kind: 'squad', name: 'Marksman Pair', icon: 'sn', cost: 120, cd: 30, desc: 'Hunter turned sniper with an M76, covered by a friend with an SKS.', men: [S('Marksman', 'm76'), S('Spotter', 'm59')], sight: 460, stealth: 0.6 },
   kto_mortar: { f: 'KTO', kind: 'squad', name: 'M69 Mortar Section', icon: 'mor', cost: 180, cd: 40, desc: 'Territorial Defence 82mm mortar. Indirect fire on spotted targets.', men: [S('Mortarman', 'm69'), S('Loader', 'm59'), S('Rifleman', 'm70')] },
+  kto_eng: { f: 'KTO', kind: 'squad', name: 'Sapper Section', icon: 'eng', cost: 140, cd: 30, desc: 'Quarry blasters and builders: lay mines, dig in and blow bridges in front of an armoured push.', men: [S('Squad leader', 'm70'), S('Sapper', 'm59'), S('Sapper', 'm70'), S('Sapper', 'm70', 'zolja'), S('Sapper', 'm59')], eng: { mines: 4, charges: 1 } },
+  kto_supply: { f: 'KTO', kind: 'veh', name: 'TAM-110 Supply Truck', icon: 'sup', cost: 100, cd: 40, desc: 'A requisitioned lorry full of ammunition crates. Park it near your squads to rearm them. Unarmoured.', move: 'wheel', speed: 13, len: 6.6, wid: 2.4, hp: 55, armor: { f: 3, s: 3, r: 3, t: 2 }, sight: 220, guns: [], barrel: 0.1, turret: 0.5, model: 'cargo', supply: 1400 },
   kto_tech: { f: 'KTO', kind: 'veh', name: 'TAM-150 Triple-20', icon: 'aa', cost: 210, cd: 30, desc: 'Civilian TAM truck carrying an M55 triple 20mm AA gun used against ground targets. Unarmoured.', move: 'wheel', speed: 15, len: 7, wid: 2.5, hp: 70, armor: { f: 4, s: 3, r: 3, t: 2 }, sight: 300, guns: ['m55'], barrel: 1.6, turret: 0.9, model: 'truck' },
   kto_armtruck: { f: 'KTO', kind: 'veh', name: 'Armoured TAM-110', icon: 'rec', cost: 200, cd: 30, desc: 'Improvised armoured truck: welded boiler plate, a 12.7mm M87 and a firing slit MG.', move: 'wheel', speed: 12, len: 6.5, wid: 2.5, hp: 100, armor: { f: 12, s: 10, r: 8, t: 4 }, sight: 300, guns: ['m87', 'pkt'], barrel: 1.4, turret: 0.8, model: 'armtruck' },
   kto_t34: { f: 'KTO', kind: 'veh', name: 'T-34-85', icon: 'tank', cost: 330, cd: 45, desc: 'Taken from a Territorial Defence reserve depot, forty years after it was built.', move: 'track', speed: 8.5, len: 6.1, wid: 3.0, hp: 130, armor: { f: 90, s: 45, r: 45, t: 20 }, sight: 260, guns: ['zis85', 'pkt'], barrel: 3.6, turret: 1.3, model: 'tank' },
@@ -78,8 +84,8 @@ const UNITS = {
 };
 
 const ROSTER = {
-  FNA: ['fna_rifle', 'fna_mg', 'fna_at', 'fna_sniper', 'fna_mortar', 'fna_strela', 'fna_brdm', 'fna_m80', 'fna_t55', 'fna_m84'],
-  KTO: ['kto_militia', 'kto_assault', 'kto_mg', 'kto_at', 'kto_sniper', 'kto_mortar', 'kto_strela', 'kto_tech', 'kto_armtruck', 'kto_t34', 'kto_m36', 'kto_t55'],
+  FNA: ['fna_rifle', 'fna_mg', 'fna_at', 'fna_sniper', 'fna_mortar', 'fna_strela', 'fna_eng', 'fna_supply', 'fna_brdm', 'fna_m80', 'fna_t55', 'fna_m84'],
+  KTO: ['kto_militia', 'kto_assault', 'kto_mg', 'kto_at', 'kto_sniper', 'kto_mortar', 'kto_strela', 'kto_eng', 'kto_supply', 'kto_tech', 'kto_armtruck', 'kto_t34', 'kto_m36', 'kto_t55'],
 };
 const START_FORCE = {
   FNA: ['fna_rifle', 'fna_rifle', 'fna_mg', 'fna_brdm'],
@@ -100,11 +106,13 @@ const ARTY = {
     { id: 'fna_120', name: 'M75 120mm mortars', cost: 220, cd: 60, delay: 7, rounds: 10, spread: 40, interval: 0.6, he: { r: 15, dmg: 130, pen: 15 }, desc: '10 rounds of 120mm, 40 m dispersion.' },
     { id: 'fna_d30', name: 'D-30 122mm battery', cost: 360, cd: 90, delay: 11, rounds: 12, spread: 55, interval: 0.5, he: { r: 20, dmg: 160, pen: 25 }, desc: '12 rounds of 122mm howitzer fire.' },
     { id: 'fna_oganj', name: 'M-77 Oganj MLRS', cost: 520, cd: 150, delay: 9, rounds: 32, spread: 90, interval: 0.12, he: { r: 16, dmg: 120, pen: 15 }, rocket: true, desc: '32 × 128mm rockets saturate a 90 m area.' },
+    { id: 'fna_illum', name: 'Illumination rounds', cost: 50, cd: 35, delay: 5, rounds: 3, spread: 70, interval: 5, illum: true, he: { r: 0, dmg: 0 }, desc: 'Three 120mm star shells light up the area for half a minute.' },
   ],
   KTO: [
     { id: 'kto_82', name: '82mm mortar battery', cost: 140, cd: 45, delay: 6, rounds: 8, spread: 30, interval: 0.7, he: { r: 11, dmg: 100, pen: 12 }, desc: '8 rounds of 82mm from a battery behind the lines.' },
     { id: 'kto_120', name: '120mm mortars', cost: 240, cd: 70, delay: 8, rounds: 8, spread: 40, interval: 0.7, he: { r: 15, dmg: 130, pen: 15 }, desc: '8 rounds of heavy mortar fire.' },
     { id: 'kto_rak', name: 'RAK-12 128mm MLRS', cost: 380, cd: 110, delay: 8, rounds: 12, spread: 70, interval: 0.2, he: { r: 16, dmg: 120, pen: 15 }, rocket: true, desc: '12-tube light rocket launcher on a trailer.' },
+    { id: 'kto_illum', name: 'Illumination rounds', cost: 50, cd: 35, delay: 5, rounds: 3, spread: 70, interval: 5, illum: true, he: { r: 0, dmg: 0 }, desc: 'Three 82mm star shells light up the area for half a minute.' },
   ],
 };
 

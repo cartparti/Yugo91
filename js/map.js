@@ -213,6 +213,7 @@ class GameMap {
           c *= 1 + s * (m === 0 ? 0.04 : 0.08);
         }
       }
+      const wx = this.wxCost; if (wx && wx[m] !== 1 && c < Infinity) { const t = this.t[i]; if (t !== T.ROAD && t !== T.BRIDGE && t !== T.BUILDING) c *= t === T.TRACK ? Math.sqrt(wx[m]) : wx[m]; }
       this.costs[m][i] = c;
     }
     // vehicles: ground next to a house, a wall of trees or the river costs more, so routes keep a hull's width clear

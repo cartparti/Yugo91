@@ -186,8 +186,13 @@ Object.assign(Renderer.prototype, {
         put('hull', box(L - 2.6, 0.12, W * 0.95, -1.15, 1.15, 0), M.canvas);
         for (const s of [-1, 1]) put('hull', box(L - 2.6, 0.5, 0.06, -1.15, 1.45, s * W * 0.47), M.canvas); put('hull', box(0.06, 0.5, W * 0.95, -L / 2 + 0.05, 1.45, 0), M.canvas);
         turY = 1.25; tx = -1.4;
+        if (d.model === 'cargo') { // supply truck: a tarpaulin over the bed, ammunition boxes stacked at the tail
+          put('hull', box(L - 2.7, 1.25, W * 0.93, -1.2, 2.3, 0), M.canvas);
+          for (let k = 0; k < 4; k++) put('hull', box(0.5, 0.32, 0.36, -L / 2 + 0.45, 1.38 + (k >> 1) * 0.34, (k % 2 - 0.5) * 0.8), M.dark);
+        } else {
         put('tur', new THREE.CylinderGeometry(0.85, 0.95, 0.25, 12).translate(0, 0.1, 0), M.dark); put('tur', box(0.6, 0.65, 1.3, -0.3, 0.55, 0), M.dark); put('tur', box(0.08, 0.6, 1.4, 0.35, 0.65, 0, 0.15), M.body);
         for (let k = -1; k <= 1; k++) barrel(barrelLen, 0.035, 0.75, k * 0.3, 0, false, 0.3);
+        }
       }
       exh = [L / 2 - 2, 2.2, W * 0.45];
     }
@@ -340,6 +345,8 @@ Object.assign(Renderer.prototype, {
     const g = this.g, S = this.seen, fx = this.fxs;
     for (const f of g.fx) { if (S.has(f)) continue; S.add(f);
       if (f.type === 'boom') { fx.explosion(f.x, f.y, f.r, f.r > 9); const cr = f.small ? f.r * 0.12 : f.r * 0.3; if (cr >= 0.6 && this.addCrater) this.addCrater(f.x, f.y, cr); }
+      else if (f.type === 'trench') { if (this.drawTrench) this.drawTrench(f.tr); }
+      else if (f.type === 'bridge') { if (this.dropBridge) this.dropBridge(f.x, f.y); }
       else if (f.type === 'bhit') { if (this.bDamage) this.bDamage(f.b, f.x, f.y, f.dmg); }
       else if (f.type === 'flash') fx.muzzle(f.x, f.y, this.hAt(f.x, f.y) + 2.1, f.a, f.s);
       else if (f.type === 'spark') { const h = this.hAt(f.x, f.y) + 1.4; for (let i = 0; i < (f.big ? 22 : 10); i++) { const a = Math.random() * TAU, sp = rand(6, 18); fx.spawn({ sys: 'fire', x: f.x, y: f.y, z: h, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(2, 10), grav: 20, drag: 1, life: rand(0.2, 0.6), s0: 0.45, s1: 0.1, frame: 0, col: [1, 0.8, 0.45], a0: 2 }); } fx.spawn({ sys: 'fire', x: f.x, y: f.y, z: h, life: 0.1, s0: f.big ? 5 : 3, s1: 6, frame: 0, col: [1, 0.85, 0.6], a0: 2 }); if (f.big) for (let i = 0; i < 6; i++) fx.spawn({ sys: 'smoke', x: f.x, y: f.y, z: h, vz: rand(1, 3), vx: rand(-2, 2), vy: rand(-2, 2), drag: 1.5, life: 3, s0: 1, s1: 4, frame: i % 4, col: [0.18, 0.17, 0.15], a0: 0.7 }); this.light(f.x, h, f.y, 20, 1, 0.8, 0.5, 0.15, 25); }
@@ -351,7 +358,7 @@ Object.assign(Renderer.prototype, {
     cw.begin(); const seenIds = new Set(), goreOn = this.goreLevel() !== 'off';
     for (const sq of g.squads) for (const s of sq.soldiers) {
       if (!s.alive) continue;
-      if (sq.team !== pt && !g.soldierVisible(s, pt)) continue;
+      if (sq.team !== pt && !g.seenS(s, pt)) continue;
       if (this.fpv && (s.pm ? this.fpv.self === false : sq.team === pt && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 1.6)) continue; // his own eyes, or a mate standing in the lens
       let st = this.anim.get(s.id);
       if (!st) { st = { ph: Math.random() * 6, mv: 0, rn: 0, aim: 0, cr: 0, pr: 0, rc: 0, face: s.face, seed: Math.random(), sc: 0.94 + Math.random() * 0.12, col: new THREE.Color(s.col), helm: s.helmet ? new THREE.Color(s.helmet) : this.hairCol, lf: 0, ...kitDraw(s.kit) }; this.anim.set(s.id, st); }
@@ -387,6 +394,7 @@ Object.assign(Renderer.prototype, {
     }
     for (const b of g.bodies) {
       let st = this.anim.get(b); if (!st) { st = { seed: Math.random(), col: new THREE.Color(b.c).multiplyScalar(0.85), helm: b.h ? new THREE.Color(b.h) : this.hairCol, ...kitDraw(b.s && b.s.kit) }; this.anim.set(b, st); this.bodyInit(b, st); }
+      if (b.evac) st.gone = true;
       if (st.gone) continue;
       const age = g.time - (b.t !== undefined ? b.t : -99);
       if (st.stagger && age < st.stagger && !st.rag) { // a few stumbling steps before the legs go
@@ -397,13 +405,14 @@ Object.assign(Renderer.prototype, {
         if (a0) { A[0] = a0.ph + age * 6; a0.ph = A[0]; a0.mv = A[1]; a0.cr = B[0]; a0.aim = 0; a0.pr = 0; a0.rn = 0; a0.rc = 0; }
         const h = this.hAt(st.x0, st.y0), sc = SC * (a0 ? a0.sc : 1);
         cw.push('body', st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
-        cw.push(st.gun, st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
+        if (!b.civ) cw.push(st.gun, st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
         if (b.at && st.atk) cw.push(st.atk, st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
         continue;
       }
       if (!st.rag) this.makeRagdoll(b, st);
       this.drawRagdoll(b, st, dt);
     }
+    if (this.drawCivilians) this.drawCivilians(dt, cw, A, B, C, SC);
     cw.end();
     if (Math.random() < 0.01) for (const k of this.anim.keys()) if (typeof k === 'number' && !seenIds.has(k)) { const alive = g.squads.some(sq => sq.soldiers.some(s => s.id === k && s.alive)); if (!alive) this.anim.delete(k); }
   },
@@ -439,13 +448,14 @@ Object.assign(Renderer.prototype, {
     this.fxs.update(sdt);
     this.drawInfantry(sdt);
     this.updateAir(sdt);
+    if (this.updateWeather) this.updateWeather(sdt, dt);
     // vehicles
     const live = new Set();
     for (const v of g.vehicles) {
       let grp = this.vehMeshes.get(v.id);
       if (!grp) { grp = this.makeVehicle(v, false); this.vehMeshes.set(v.id, grp); }
       live.add(v.id);
-      const vis = v.team === pt || g.visibleTo(v, pt); grp.visible = vis;
+      const vis = v.team === pt || g.seenU(v, pt); grp.visible = vis;
       this.placeVehicle(grp, v, v.recoil, sdt);
       const u = grp.userData, sp = v.speed || 0;
       if (vis && sdt > 0) {

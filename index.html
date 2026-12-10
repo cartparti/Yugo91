@@ -100,7 +100,7 @@ kbd{font:600 11px/1 "Barlow",sans-serif;background:rgba(255,255,255,.07);border:
 .sh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.sh b{font-size:16px;font-weight:700;letter-spacing:.02em}
 .st{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:2px;background:rgba(255,255,255,.07);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
 .st-ok{color:var(--ok)}.st-suppressed{color:#ffe08a;background:rgba(120,100,30,.4)}.st-pinned{color:#f0b050;background:rgba(130,80,20,.45)}.st-broken{color:#ff7a60;background:rgba(140,40,30,.5)}
-.meters{display:flex;gap:16px;margin-bottom:8px;flex-wrap:wrap}.meters label{display:flex;align-items:center;gap:6px;color:var(--dim)}
+.meters{display:flex;gap:16px;margin-bottom:8px;flex-wrap:wrap}.meters .mv{color:#ffd890;font-weight:700}.meters label{display:flex;align-items:center;gap:6px;color:var(--dim)}
 .meters i,.card i{display:block;width:90px;height:4px;background:rgba(0,0,0,.6);position:relative;overflow:hidden}
 .meters s,.card s{position:absolute;inset:0 auto 0 0;background:var(--ok)}
 .men{display:flex;gap:10px;flex-wrap:wrap}
@@ -117,6 +117,8 @@ kbd{font:600 11px/1 "Barlow",sans-serif;background:rgba(255,255,255,.07);border:
 #orders{display:grid;grid-template-columns:repeat(6,54px);grid-auto-rows:48px;gap:3px;padding:6px}
 #orders button{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:2px;font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;line-height:1.1;display:grid;place-items:center;padding:2px;color:var(--ink)}
 #orders button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6}
+#endstats{display:grid;grid-template-columns:1fr auto auto;gap:4px 18px;margin:10px 0 16px;font-size:13px;text-align:left}#endstats b{color:#ece6d2;text-align:right}#endstats .h{color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase}#endstats .cs{grid-column:1/-1;margin-top:8px;padding:8px 10px;border:1px solid var(--line);font-size:13px}#endstats .cs b{font-size:20px;margin-right:8px}
+#orders .engb{display:none}#orders.eng .engb{display:flex}#orders.eng .engb{color:#ffd890}
 #orders button:hover{border-color:var(--line2)}#orders button.armed{border-color:var(--gold);color:var(--gold);background:rgba(227,181,76,.1)}
 #log{position:absolute;left:12px;top:52px;max-width:min(460px,60vw);display:grid;gap:2px;pointer-events:none;font-size:13.5px;text-shadow:0 1px 2px #000,0 0 8px #000}
 #log .lb{color:#cfe4ff}#log .lr{color:#ffd0c4}
@@ -191,6 +193,36 @@ kbd{font:600 11px/1 "Barlow",sans-serif;background:rgba(255,255,255,.07);border:
 #tip{--cut:6px;padding:8px 11px}
 #toast{border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);background:linear-gradient(180deg,rgba(70,52,18,.95),rgba(40,30,12,.95));letter-spacing:.06em}
 #pausedtag{letter-spacing:.5em}
+/* linked battles and replays */
+body.linked #pause,body.linked [data-spd],body.linked #spdcyc,body.linked #pointbtn{display:none!important}
+body.replay #side,body.replay #orders,body.replay #drawer,body.replay #callbar,body.replay #deploy,body.replay #pointbtn,body.replay #pause,body.replay [data-spd],body.replay #spdcyc,body.replay #dztake{display:none!important}
+#stalltag{position:absolute;left:50%;top:70px;transform:translateX(-50%);font:700 13px/1 "Barlow",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);padding:8px 16px;pointer-events:none;z-index:6}
+#rbar{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(860px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:8px 12px;z-index:7;background:rgba(14,15,12,.88);border:1px solid rgba(255,255,255,.1);font:600 13px "Barlow",sans-serif;color:#e8e2cf}
+#rbar button{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#e8e2cf;font:700 12px "Barlow",sans-serif;padding:7px 10px;cursor:pointer}
+#rbar button.on{background:var(--gold);color:#1a1608;border-color:var(--gold)}
+#rbar .rspd{display:flex;gap:2px}
+#rtl{position:relative;flex:1;height:22px;background:rgba(255,255,255,.06);cursor:pointer;min-width:120px}
+#rtl #rpos{position:absolute;left:0;top:0;bottom:0;background:rgba(214,170,74,.28);border-right:2px solid var(--gold);pointer-events:none}
+#rtl b{position:absolute;top:3px;bottom:3px;width:3px;margin-left:-1px;background:#9a9480}
+#rtl b.e0{background:#8fc0f0}#rtl b.e1{background:#f07a64}
+#rtip{position:absolute;bottom:28px;left:0;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis;background:#0e0f0c;border:1px solid rgba(255,255,255,.15);padding:5px 8px;font:500 12px "Barlow",sans-serif;pointer-events:none}
+#rclock{min-width:96px;text-align:right;font-variant-numeric:tabular-nums;color:#c9c2aa}
+body.replay #bottom,body.replay #sel{display:none!important}
+body.replay #rbar{left:276px;right:12px;width:auto;transform:none}
+@media (max-width:760px){body.replay #mini{display:none!important}body.replay #rbar{left:12px}#rbar{flex-wrap:wrap}#rtl{order:5;flex-basis:100%}#rclock{min-width:0}}
+#lnk .lpick{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+#lnk .lbig{text-align:left;padding:18px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);color:#e8e2cf;cursor:pointer}
+#lnk .lbig:hover{border-color:var(--gold)}
+#lnk .lbig b{display:block;font:700 20px "Big Shoulders Display","Barlow",sans-serif;text-transform:uppercase;letter-spacing:.04em;color:var(--gold);margin-bottom:6px}
+#lnk .lbig span{font:500 13px/1.45 "Barlow",sans-serif;color:#b9b29c}
+#lnk .lcode{display:flex;gap:8px;margin:6px 0 16px}
+#lnk textarea{flex:1;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.14);color:#e8e2cf;font:12px/1.35 ui-monospace,monospace;padding:8px;resize:vertical;word-break:break-all}
+#lnk .lcode button,#lnk .mback2{background:var(--gold);color:#1a1608;border:0;font:700 13px "Barlow",sans-serif;text-transform:uppercase;letter-spacing:.06em;padding:0 16px;cursor:pointer}
+#lnk .mback2{background:rgba(255,255,255,.08);color:#e8e2cf;padding:10px 16px}
+#lnk .lnote{font:500 13px/1.5 "Barlow",sans-serif;color:#a49d88}
+#lnk .lerr{color:#f08a74}
+@media (max-width:640px){#lnk .lpick{grid-template-columns:1fr}}
+
 #hud>*{animation:hudIn .6s cubic-bezier(.2,.8,.2,1) both}
 #hud>#score,#hud>#res,#hud>#menu{animation-name:hudDown}#hud>#side{animation-name:hudLeft;animation-delay:.08s}#hud>#bottom,#hud>#mini{animation-delay:.14s}
 @keyframes hudIn{from{opacity:0;transform:translateY(16px)}}@keyframes hudDown{from{opacity:0;transform:translateY(-14px)}}@keyframes hudLeft{from{opacity:0;transform:translateX(20px)}}
@@ -348,6 +380,12 @@ body.touch #dossier{left:50%;top:50%;transform:translate(-50%,-50%);width:min(94
 .forcebox{border:1px solid var(--edge);background:rgba(14,14,11,.55);padding:12px 14px;margin:6px 0 18px}
 .fhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .fhead .cap{color:var(--dim)}.fbudget{margin-left:auto;color:var(--dim);font-size:14px}.fbudget b{color:var(--ink);font-size:18px}.fbudget b.over{color:var(--red)}
+.cbat{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;padding:14px 16px;border:1px solid var(--line);background:rgba(255,255,255,.03);margin:0 0 14px}.cbat h3{grid-column:1/-1;margin:0;font:700 22px/1.1 "Barlow",sans-serif;color:#ece6d2}.cbat .cd{grid-column:1/-1;color:var(--gold);font-size:12px;letter-spacing:.14em;text-transform:uppercase}.cbat p{grid-column:1/-1;margin:6px 0 4px;color:#cfc8b4;max-width:70ch}.cbat .ct{color:var(--dim);font-size:12px}
+.cprog{display:flex;gap:4px;margin:0 0 14px}.cprog i{flex:1;height:5px;background:rgba(255,255,255,.08)}.cprog i.w{background:var(--gold)}.cprog i.n{background:#8fc0f0}
+.croster{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;margin:8px 0 14px}.cru{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line)}.cru .fn{display:grid;font-size:14px}.cru .fn i{font-style:normal;color:var(--dim);font-size:12px}.cru .men{grid-column:1/-1;display:flex;gap:3px;flex-wrap:wrap}.cru .men s{width:9px;height:9px;background:#8fc0f0;text-decoration:none}.cru .men s.v{background:var(--gold)}.cru .men s.e{background:rgba(255,255,255,.12)}.cru .chip{font-size:11px;padding:4px 8px}
+.csup{font:700 18px "Barlow",sans-serif;color:#ece6d2}.csup i{font-style:normal;color:var(--dim);font-size:12px;font-weight:400;margin-left:6px}
+.cmem{columns:2 260px;font-size:13px;color:#cfc8b4;margin:6px 0 14px}.cmem div{break-inside:avoid;margin-bottom:6px}.cmem b{color:#ece6d2}.cmem i{font-style:normal;color:var(--dim);display:block;font-size:12px}
+.craise{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}.craise button{display:flex;align-items:center;gap:6px;font-size:12px}
 .forcelist{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-top:10px}
 .fu{display:flex;align-items:center;gap:10px;padding:7px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
 .fu.has{border-color:rgba(226,177,73,.4);background:rgba(226,177,73,.06)}
@@ -621,6 +659,8 @@ body.pmode #cv{cursor:none}
       <h1>Fault Line '91<small>Autumn 1991 · a federation comes apart</small></h1>
       <div class="mbtns">
         <button class="mb on" data-page="skirmish"><b>Skirmish</b><span>Choose a side and fight for the valley</span></button>
+        <button class="mb" data-page="campaign"><b>Campaign</b><span>Seven battles. Your men carry on, or do not</span></button>
+        <button class="mb" data-page="link"><b>Two players</b><span>Link two devices and fight each other</span></button>
         <button class="mb" data-page="barracks"><b>Barracks</b><span>Uniforms, kit and your own squads</span></button>
         <button class="mb" data-page="manual"><b>Field manual</b><span>Controls, Point Man, equipment guide</span></button>
         <button class="mb" data-page="settings"><b>Settings</b><span>Graphics, sound, violence, controls</span></button>
@@ -628,7 +668,7 @@ body.pmode #cv{cursor:none}
       </div>
       <button id="install" hidden>Install app</button>
       <p class="note" id="installnote"></p>
-      <p class="note mver">v1.4 · works offline once installed</p>
+      <p class="note mver">v1.5 · works offline once installed</p>
     </nav>
     <main class="mpages">
       <section class="mpage" data-page="skirmish">
@@ -642,7 +682,8 @@ body.pmode #cv{cursor:none}
           <label class="cap">Opposition<span class="seg"><button data-diff="0">Recruit</button><button data-diff="1" class="on">Regular</button><button data-diff="2">Veteran</button></span></label>
           <label class="cap">Battle size<span class="seg"><button data-size="small">Patrol</button><button data-size="std" class="on">Company</button><button data-size="large">Battalion</button></span></label>
           <label class="cap">Insertion<span class="seg"><button data-ins="line" class="on" title="Start in position along your edge, as the battle has always opened">Standard</button><button data-ins="setpiece" title="Place your starting force anywhere in your zone before the battle">Set-piece</button><button data-ins="advance" title="March in from the road with 15% more command points">Advance</button><button data-ins="dawn" title="Start hidden in your zone at first light; the enemy starts unaware">Infiltrate</button></span></label>
-          <label class="cap">Hour<span class="seg"><button data-hour="morning">Morning</button><button data-hour="noon" class="on">Afternoon</button><button data-hour="dusk">Dusk</button></span></label>
+          <label class="cap">Hour<span class="seg"><button data-hour="morning">Morning</button><button data-hour="noon" class="on">Afternoon</button><button data-hour="dusk">Dusk</button><button data-hour="night">Night</button></span></label>
+          <label class="cap">Weather<span class="seg"><button data-wx="clear" class="on">Clear</button><button data-wx="rain">Rain</button><button data-wx="fog">Fog</button><button data-wx="snow">Snow</button><button data-wx="random" title="Let the sky decide">?</button></span></label>
           <label class="cap">Map seed<span class="seedrow"><input id="seed" type="number" inputmode="numeric"><button class="dice" id="dice" aria-label="Random map">⚄</button></span></label>
         </div>
         <div class="forcebox">
@@ -650,6 +691,16 @@ body.pmode #cv{cursor:none}
           <div id="forcelist" class="forcelist"></div>
         </div>
         <div class="gorow"><button id="go">Deploy</button><span class="note" id="gonote"></span></div>
+      </section>
+
+      <section class="mpage" data-page="campaign" hidden>
+        <h2 class="ph">Campaign</h2>
+        <div id="camp"></div>
+      </section>
+
+      <section class="mpage" data-page="link" hidden>
+        <h2 class="ph">Two players</h2>
+        <div id="lnk"></div>
       </section>
 
       <section class="mpage" data-page="barracks" hidden>
@@ -664,7 +715,7 @@ body.pmode #cv{cursor:none}
 
       <section class="mpage" data-page="manual" hidden>
         <h2 class="ph">Field manual</h2>
-        <div class="mtabs seg"><button data-mt="basics" class="on">Basics</button><button data-mt="pointman">Point Man</button><button data-mt="controls">Controls</button><button data-mt="kit">Uniforms &amp; kit</button><button data-mt="arms">Weapons</button></div>
+        <div class="mtabs seg"><button data-mt="basics" class="on">Basics</button><button data-mt="craft">Field craft</button><button data-mt="pointman">Point Man</button><button data-mt="controls">Controls</button><button data-mt="kit">Uniforms &amp; kit</button><button data-mt="arms">Weapons</button></div>
         <div class="mtext" id="mtext"></div>
       </section>
 
@@ -734,6 +785,8 @@ body.pmode #cv{cursor:none}
   <div id="res" class="glass"><span class="cap" id="facname"></span><span><span class="cap">CP </span><span class="v" id="pts">0</span> <span class="cap" id="inc"></span></span><span class="v" id="clock" style="font-size:14px">0:00</span></div>
   <div id="log"></div>
   <div id="pausedtag" class="glass" hidden>Paused</div>
+  <div id="stalltag" class="glass" hidden>Waiting for the other commander…</div>
+  <div id="rbar" hidden></div>
   <div id="side" class="glass">
     <h3 class="cap">Reinforcements</h3><div id="roster"></div>
     <h3 class="cap" style="margin-top:10px">Air support</h3><div id="airl"></div>
@@ -752,6 +805,9 @@ body.pmode #cv{cursor:none}
       <button data-k="R" data-ord="reverse" title="Reverse (R)"><svg viewBox="0 0 20 20"><path d="M10 3v13M5 11l5 5 5-5"/></svg>Reverse</button>
       <button data-k="S" data-ord="stop" title="Stop (S)"><svg viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10"/></svg>Stop</button>
       <button data-k="H" data-ord="hold" title="Hold fire (H)"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M5 5l10 10"/></svg>Hold</button>
+      <button data-k="M" data-ord="mine" class="engb" title="Lay a minefield (M): engineers walk there and lay six mines"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13" rx="6" ry="2.5"/><path d="M6 13v-2.5c0-1.4 1.8-2.5 4-2.5s4 1.1 4 2.5V13M10 8V5"/></svg>Mines</button>
+      <button data-k="T" data-ord="dig" class="engb" title="Dig a fire trench (T) facing the enemy"><svg viewBox="0 0 20 20"><path d="M3 14h4l2 3h2l2-3h4M12 3l-4 9M7 5l5 2"/></svg>Dig in</button>
+      <button data-k="B" data-ord="blow" class="engb" title="Blow a bridge (B): pick a bridge"><svg viewBox="0 0 20 20"><path d="M2 12h16M4 12v4M16 12v4M8 12l1-3 2 2 1-4"/><circle cx="10" cy="5" r="1.5"/></svg>Demolish</button>
       <button data-k="Q/E" id="rotbtn" title="Rotate camera (Q / E)"><svg viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-2-4.5M16 3v4h-4"/></svg>Rotate</button>
       <button id="pointbtn" title="Take point: fight as one of the squad's men (V)"><svg viewBox="0 0 20 20"><circle cx="10" cy="6" r="3"/><path d="M4 18c0-4 3-7 6-7s6 3 6 7M10 11v7"/></svg>Point</button>
       <button id="selall" title="Select all your units"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" stroke-dasharray="3 2"/><path d="M7 10h6M10 7v6"/></svg>All</button>
@@ -809,7 +865,7 @@ body.pmode #cv{cursor:none}
   </div>
 </div>
 
-<div id="end" hidden><div class="sbox"><h2 id="endt">Victory</h2><p id="endp"></p><button id="again">Main menu</button> <button id="rematch" class="chip">Fight again</button></div></div>
+<div id="end" hidden><div class="sbox"><h2 id="endt">Victory</h2><p id="endp"></p><div id="endstats"></div><button id="again">Main menu</button> <button id="rematch" class="chip">Fight again</button> <button id="replay" class="chip" hidden>Watch replay</button></div></div>
 
 <script>
 // iOS home-screen apps can report a viewport shorter than the screen: measure it and size the game to the real height
@@ -835,6 +891,9 @@ body.pmode #cv{cursor:none}
 <script src="js/units.js"></script>
 <script src="js/game.js"></script>
 <script src="js/air.js"></script>
+<script src="js/weather.js"></script>
+<script src="js/logistics.js"></script>
+<script src="js/civilians.js"></script>
 <script src="js/gfx.js"></script>
 <script src="js/render3d.js"></script>
 <script src="js/scene3d.js"></script>
@@ -842,8 +901,12 @@ body.pmode #cv{cursor:none}
 <script src="js/ragdoll.js"></script>
 <script src="js/destruction.js"></script>
 <script src="js/air3d.js"></script>
+<script src="js/weather3d.js"></script>
+<script src="js/field3d.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/pointman.js"></script>
+<script src="js/campaign.js"></script>
+<script src="js/link.js"></script>
 <script src="js/menu.js"></script>
 <script src="js/ui.js"></script>
 </body>
