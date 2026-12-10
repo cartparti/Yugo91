@@ -610,9 +610,12 @@ Object.assign(Renderer.prototype, {
       this.ftAvg += (dt * 1000 - this.ftAvg) * 0.05; this.rsT -= dt;
       if (this.rsT <= 0 && this.autoRes !== false) {
         const prev = this.rscale;
-        const tgt = this.fpsCap ? 1000 / this.fpsCap : 16.7;
+        const tgt = 1000 / Math.min(this.fpsCap || 60, this.q.fps || 60);
         // when frames run long, shed the costly effects first and keep the picture sharp; only then lower resolution
-        const slow = this.ftAvg > Math.max(22, tgt * 1.25), fast = this.ftAvg < Math.max(14, tgt * 0.9);
+        // on a phone the screen runs at 60 Hz: an average much over 16.7 ms means frames are being dropped, so react early,
+        // and wait longer before sharpening again so it does not see-saw
+        const mob = this.q.mobile, slow = this.ftAvg > (mob ? 19.5 : Math.max(22, tgt * 1.25)), fast = this.ftAvg < (mob ? 17.6 : Math.max(14, tgt * 0.9)) && (!mob || this.realT - (this.lastDown || -99) > 8);
+        if (slow && mob) this.lastDown = this.realT;
         if (slow && this.post && this.q.ao && !this.post.aoOff) { this.post.aoOff = true; this.rsT = 2.5; }
         else if (slow && this.gl.shadowMap.type === THREE.PCFSoftShadowMap) { this.gl.shadowMap.type = THREE.PCFShadowMap; this.shadowDirty(); this.rsT = 2.5; }
         else {
@@ -625,8 +628,8 @@ Object.assign(Renderer.prototype, {
     }
     if (this.pmc !== !!this.pmCam) this.resize();
     // eye level on a phone: the far forest is lost in haze anyway, so stop drawing it; shadows refresh every other frame
-    if (this.treeChunks) { const fp = this.fpv, far = fp ? (this.coarse ? 470 : 1000) : 1e9; if (far !== this.tcFar || fp) { this.tcFar = far; const cx = fp ? fp.x : 0, cy = fp ? fp.y : 0; for (const c of this.treeChunks) { const v = !fp || Math.hypot(c.cx - cx, c.cy - cy) < far + 180; if (c.im.visible !== v) c.im.visible = v; } } }
-    if (this.coarse && this.fpv) { this.gl.shadowMap.autoUpdate = false; this.shF = (this.shF || 0) + 1; this.gl.shadowMap.needsUpdate = this.shF % 2 === 0; } else if (!this.gl.shadowMap.autoUpdate) this.gl.shadowMap.autoUpdate = true;
+    this.updateTreeLod();
+    if (this.coarse && (this.fpv || this.q.mobile)) { this.gl.shadowMap.autoUpdate = false; this.shF = (this.shF || 0) + 1; this.gl.shadowMap.needsUpdate = this.shF % 2 === 0; } else if (!this.gl.shadowMap.autoUpdate) this.gl.shadowMap.autoUpdate = true;
     if (this.post && this.coarse) { const off = !!this.fpv; if (this.post.fpAo !== off) { this.post.fpAo = off; if (off) { this.post.aoPrev = this.post.aoOff; this.post.aoOff = true; } else this.post.aoOff = this.post.aoPrev; } }
     this.updateCamera(dt);
     this.updateSeeThrough(dt);

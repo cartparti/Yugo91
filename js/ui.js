@@ -10,7 +10,10 @@ class UI {
     this.speed = 1; this.paused = false; this.sfx = new Sfx();
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window && innerWidth < 1000;
     document.body.classList.toggle('touch', this.touch);
-    this.choice = { faction: 'FNA', diff: 1, gfx: loadPref('gfx') || (this.touch || innerWidth < 900 ? 'medium' : 'high'), gore: loadPref('gore') || 'full' };
+    // phones get the mobile preset; anyone who had a phone on an older preset is moved to it once
+    if (this.touch && loadPref('gfx') && loadPref('gfx') !== 'mobile' && !loadPref('gfxm')) savePref('gfx', 'mobile');
+    if (this.touch) savePref('gfxm', '1');
+    this.choice = { faction: 'FNA', diff: 1, gfx: loadPref('gfx') || (this.touch ? 'mobile' : innerWidth < 900 ? 'medium' : 'high'), gore: loadPref('gore') || 'full' };
     this.bindStart();
     this.menu = new Menu(this);
     PointMan.prototype.bindButtons.call({ ui: this });

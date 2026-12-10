@@ -33,6 +33,8 @@ function lumpy(geo, amt, seed) {
 const GFX = {
   low: { pr: 1.75, shadow: 1024, soft: false, aa: true, trees: 0.55, post: false, ao: false, grass: 0, lights: 1, fx: 1600, minScale: 0.75, soldierLod: 0.6 },
   medium: { pr: 2, shadow: 2048, soft: false, aa: false, trees: 0.8, post: true, ao: false, grass: 0.45, lights: 2, fx: 3000, minScale: 0.75, soldierLod: 0.8 },
+  // phones: everything that costs per pixel or per vertex is cut so the frame fits 25 ms (40 fps) on a mid-range handset
+  mobile: { pr: 1, shadow: 1024, soft: false, aa: true, trees: 0.5, post: false, ao: false, grass: 0, lights: 1, fx: 1200, minScale: 0.6, soldierLod: 0.5, mobile: true, treeShadow: false, lod: 240, fps: 45 },
   high: { pr: 2, shadow: 4096, soft: true, aa: false, trees: 1, post: true, ao: true, aoHalf: true, aoSamples: 12, grass: 1, lights: 4, fx: 4600, minScale: 0.75 },
 };
 
@@ -186,7 +188,7 @@ class Renderer {
         // crowns: a few overlapping lobes with normals bent out from the crown centre, so the canopy shades soft and round
     // (no faceting, no alpha-tested cards: cheaper on phones and cleaner up close)
     const crownGeo = (() => {
-      const lobes = [[0, 0, 0, 0.8, 1], [0.32, 0.22, -0.2, 0.5, 0], [-0.3, 0.14, 0.26, 0.48, 0], [0.05, -0.28, 0.3, 0.42, 0]];
+      const lobes = this.q.mobile ? [[0, 0, 0, 0.82, 0], [0.32, 0.22, -0.2, 0.52, 0], [-0.3, 0.14, 0.26, 0.5, 0]] : [[0, 0, 0, 0.8, 1], [0.32, 0.22, -0.2, 0.5, 0], [-0.3, 0.14, 0.26, 0.48, 0], [0.05, -0.28, 0.3, 0.42, 0]];
       const pos = [], nor = [], idx = [], col = []; let off = 0; const nz = makeNoise(41);
       for (const [lx, ly, lz, lr, det] of lobes) {
         const g = new THREE.IcosahedronGeometry(lr, det), P = g.attributes.position;
@@ -202,7 +204,10 @@ class Renderer {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); return g;
     })();
     const pineGeo = lumpy(mergeGeoms([new THREE.ConeGeometry(1, 1.3, 9, 2).translate(0, 0.65, 0), new THREE.ConeGeometry(0.85, 1.15, 9, 2).translate(0, 1.25, 0), new THREE.ConeGeometry(0.66, 1.0, 9, 2).translate(0, 1.8, 0), new THREE.ConeGeometry(0.45, 0.9, 8, 1).translate(0, 2.35, 0), new THREE.ConeGeometry(0.22, 0.7, 6, 1).translate(0, 2.8, 0)]), 0.22, 4);
-    const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 5).translate(0, 0.5, 0);
+    const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, this.q.mobile ? 4 : 5, 1, true).translate(0, 0.5, 0);
+    // far away a crown is one lumpy blob and a pine one cone, and the trunk is not drawn at all
+    const farCrown = (() => { const g = new THREE.IcosahedronGeometry(0.95, 0); g.translate(0, -0.05, 0); const n = g.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const y = g.attributes.position.getY(i), a = clamp(0.62 + y * 0.35, 0.42, 1); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = a; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; })();
+    const farPine = new THREE.ConeGeometry(0.95, 3.0, 5, 1).translate(0, 1.5, 0);
     const leafMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true }), false, true, false);
     { const pv = leafMat.onBeforeCompile; leafMat.onBeforeCompile = sh => { pv(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 lq_ = vec2(vFwp.x + vFwp.y*0.55, vFwp.z - vFwp.y*0.45); float lf_ = texture2D(leafMap, lq_/2.4).r*0.45 + texture2D(leafMap, lq_/5.5).r*0.55; diffuseColor.rgb *= 0.68 + lf_*0.5; }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -215,7 +220,11 @@ class Renderer {
     for (const t of trees) chunkOf(t.x, t.y).trees.push(t); for (const b of bushes) chunkOf(b.x, b.y).bushes.push(b);
     const autumn = ['#5f6b2a', '#717a2c', '#8c8a2e', '#b3862a', '#c9962c', '#d6a42f', '#b8642a', '#9a4c24', '#56652c'];
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color();
-    const mkIM = (geo, mat, n, ch) => { const g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(ch.cx, 40, ch.cy), CH * 0.75 + 30); const im = new THREE.InstancedMesh(g, mat, Math.max(1, n)); im.castShadow = im.receiveShadow = true; this.scene.add(im); (this.treeChunks || (this.treeChunks = [])).push({ im, cx: ch.cx, cy: ch.cy }); return im; };
+    const tsh = this.q.treeShadow !== false;
+    const mkIM = (geo, mat, n, ch) => { const g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(ch.cx, 40, ch.cy), CH * 0.75 + 30); const im = new THREE.InstancedMesh(g, mat, Math.max(1, n)); im.castShadow = tsh; im.receiveShadow = true; this.scene.add(im); return im; };
+    // a far copy that shares the near one's instance data, so a felled tree falls in both
+    const mkFar = (near, geo, ch) => { const g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(ch.cx, 40, ch.cy), CH * 0.75 + 30); const im = new THREE.InstancedMesh(g, near.material, near.instanceMatrix.count); im.instanceMatrix = near.instanceMatrix; im.instanceColor = near.instanceColor; im.count = near.count; im.castShadow = false; im.receiveShadow = false; im.visible = false; this.scene.add(im); return im; };
+    this.treeChunks = []; const blobs = tsh ? null : [];
     for (const ch of chunks.values()) {
       const crowns = ch.trees.filter(t => t.kind !== 'pine'), pines = ch.trees.filter(t => t.kind === 'pine');
       const cIM = mkIM(crownGeo, leafMat, crowns.length, ch), pIM = mkIM(pineGeo, bushMat, pines.length, ch), tIM = mkIM(trunkGeo, trunkMat, ch.trees.length, ch);
@@ -245,7 +254,7 @@ class Renderer {
           cIM.setColorAt(ci, C.set(col).offsetHSL((r() - 0.5) * 0.02, 0, (r() - 0.5) * 0.08));
           t.im = cIM; t.ii = ci++;
         }
-        t.tim = tIM; t.ti = k;
+        t.tim = tIM; t.ti = k; if (blobs) blobs.push([t.x, t.y, t.kind === 'pine' ? cr * 0.95 : cr * 1.05, trunkH + cr * 0.6]);
         if (t.cell >= 0) { if (!this.treeCell.has(t.cell)) this.treeCell.set(t.cell, []); this.treeCell.get(t.cell).push(t); }
       });
       if (ch.bushes.length) {
@@ -255,9 +264,31 @@ class Renderer {
           M.compose(P, Q, S); bIM.setMatrixAt(k, M);
           bIM.setColorAt(k, C.set(b.hue < 0.5 ? '#5d6a2c' : b.hue < 0.8 ? '#7a6f2a' : '#9a5a26').offsetHSL(0, 0, (r() - 0.5) * 0.08));
           if (!this.treeCell.has(b.cell)) this.treeCell.set(b.cell, []); this.treeCell.get(b.cell).push({ im: bIM, ii: k, bush: true });
+          if (blobs) blobs.push([b.x, b.y, 1.2 * b.s, 1.2 * b.s]);
         });
+        ch.bIM = bIM;
       }
+      const near = [cIM, pIM, tIM].concat(ch.bIM ? [ch.bIM] : []), far = [];
+      if (crowns.length) far.push(mkFar(cIM, farCrown, ch)); if (pines.length) far.push(mkFar(pIM, farPine, ch));
+      this.treeChunks.push({ cx: ch.cx, cy: ch.cy, near, far, st: -1 });
     }
+    // without tree shadows in the shadow map, each tree's shade is painted once onto the ground, cast away from the sun
+    if (blobs && blobs.length) {
+      const c = this.tctx, sd = this.sunDir, k = sd.y > 0.15 ? 1 / sd.y : 6, ox = -sd.x * k, oy = -sd.z * k, al = sd.y > 0.15 ? 0.34 : 0.18;
+      c.save(); for (const [x, y, r, h] of blobs) { const off = Math.min(h * 0.55, 9), px = (x + ox * off / Math.max(1, k)) * PXT, py = (y + oy * off / Math.max(1, k)) * PXT, R = r * PXT;
+        const gr = c.createRadialGradient(px, py, R * 0.2, px, py, R); gr.addColorStop(0, `rgba(18,16,8,${al})`); gr.addColorStop(1, 'rgba(18,16,8,0)'); c.fillStyle = gr; c.fillRect(px - R, py - R, R * 2, R * 2); }
+      c.restore(); if (this.terrTex) this.terrTex.needsUpdate = true;
+    }
+  }
+  // which tree chunks are drawn, and in how much detail: near ones whole, far ones as blobs, and at eye level nothing past the haze
+  updateTreeLod() {
+    if (!this.treeChunks) return;
+    const cp = this.camera.position, fp = this.fpv, hideBeyond = fp ? (this.coarse ? 470 : 1000) + 180 : 1e9, lod = (this.q.lod || 520) + 177;
+    const moved = Math.hypot(cp.x - (this.tlX || -1e9), cp.z - (this.tlY || -1e9)); if (moved < 12 && this.tlFp === !!fp) return; this.tlX = cp.x; this.tlY = cp.z; this.tlFp = !!fp;
+    for (const c of this.treeChunks) { const d = Math.hypot(c.cx - cp.x, c.cy - cp.z), st = d > hideBeyond ? 0 : d > lod && c.far.length ? 1 : 2; if (st === c.st) continue; c.st = st;
+      for (const im of c.near) im.visible = st === 2; for (const im of c.far) { im.visible = st === 1; im.count = c.near[im.geometry.type === 'ConeGeometry' ? 1 : 0].count; } }
+    // houses lost in the haze cost a draw call each for the picture and the shadow map: drop them at eye level
+    if (this.bMeshes && this.m.buildings) for (const b of this.m.buildings) { const g = this.bMeshes[b.id]; if (g) g.visible = Math.hypot((b.cx + b.w / 2) * CS - cp.x, (b.cy + b.h / 2) * CS - cp.z) < hideBeyond; }
   }
   buildWalls() {
     const m = this.m, cells = [];
@@ -341,6 +372,7 @@ class Renderer {
     this.bMeshes = [];
     const r = mulberry32(this.m.seed + 31);
     for (const b of this.m.buildings) { const grp = this.makeBuilding(b, r); this.bMeshes[b.id] = grp; this.scene.add(grp); }
+    if (this.plinthGeos && this.plinthGeos.length) { const pl = new THREE.Mesh(mergeSimple(this.plinthGeos), this.injectFog(new THREE.MeshStandardMaterial({ color: '#5e584e', roughness: 1 }))); pl.receiveShadow = true; this.scene.add(pl); this.plinthGeos = null; }
   }
   makeBuilding(b, r) {
     const grp = new THREE.Group();
@@ -359,8 +391,7 @@ class Renderer {
     const wallMat = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind, storeys), roughness: 0.95 }));
     const body = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d), wallMat);
     body.position.set(cx, gy + wallH / 2, cz);
-    { const pl = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, drop, d + 0.12), this.plinthMat || (this.plinthMat = this.injectFog(new THREE.MeshStandardMaterial({ color: '#5e584e', roughness: 1 }))));
-      pl.position.set(cx, gy + 0.25 - drop / 2, cz); pl.receiveShadow = true; grp.add(pl); }
+    { const pg = new THREE.BoxGeometry(w + 0.12, drop, d + 0.12); pg.translate(cx, gy + 0.25 - drop / 2, cz); (this.plinthGeos || (this.plinthGeos = [])).push(pg); } // merged into one mesh for the whole map
     const plain = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind === 'brick' || kind === 'raw' ? kind : kind, 1), roughness: 0.95 }));
     body.castShadow = body.receiveShadow = true; grp.add(body);
     const roofMat = this.injectFog(new THREE.MeshStandardMaterial({ map: this.roofTexture(roofK), roughness: 0.85 }));
