@@ -12,7 +12,7 @@ class Game {
     this.map = new GameMap(opts.seed);
     this.time = 0; this.squads = []; this.vehicles = []; this.units = [];
     this.proj = []; this.fx = []; this.tracers = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
-    this.strikes = []; this.ghosts = new Map();
+    this.strikes = []; this.ghosts = new Map(); this.air = new AirOps(this);
     const SZ = BATTLE_SIZE[opts.size] || BATTLE_SIZE.std; this.size = opts.size || 'std'; this.ins = opts.ins || 'line'; this.hour = opts.hour || 'noon';
     this.points = [SZ.cp * (this.ins === 'advance' ? 1.15 : 1), SZ.cp]; this.tickets = [SZ.tickets, SZ.tickets]; this.over = null;
     this.cool = [{}, {}];
@@ -92,8 +92,9 @@ class Game {
     for (let i = this.inbound.length - 1; i >= 0; i--) {
       const c = this.inbound[i]; if (this.time < c.t) continue; this.inbound.splice(i, 1);
       // they come up from behind your lines and run the last stretch to the spot you picked
-      const back = c.team === 0 ? -1 : 1, sx = clamp(c.x + back * 35, 8, this.map.W - 8);
+      const back = c.team === 0 ? -1 : 1, sx = c.air ? c.x : clamp(c.x + back * 35, 8, this.map.W - 8);
       const u = this.spawn(c.team, c.type, sx, c.y, false);
+      if (c.air) { c.pts.forEach((p, k) => { const s = u.soldiers[k]; if (s && this.map.passable(p.x, p.y, 'foot')) { s.x = p.x; s.y = p.y; } }); u.stop(); u.airborne = true; if (c.team === this.playerTeam) this.log(`${c.name} (${u.bn ? u.bn.short : ''}) landed and is forming up.`, c.team); continue; }
       if (u.kind === 'squad') u.heading = c.team === 0 ? 0 : Math.PI; else { u.hd = u.tr = c.team === 0 ? 0 : Math.PI; }
       u.order(c.x, c.y, 'fast');
       if (c.team === this.playerTeam) this.log(`${c.name} (${u.bn ? u.bn.short : ''}) has arrived.`, c.team);
@@ -316,6 +317,7 @@ class Game {
     this.ai.update(dt);
     for (const s of this.squads) if (s.alive) s.update(dt);
     for (const v of this.vehicles) if (v.alive) v.update(dt);
+    this.air.update(dt);
     // projectiles
     for (const p of this.proj) { p.t += dt; if (p.kind === 'rocket') { p.trail -= dt; if (p.trail <= 0) { p.trail = 0.03; const k = p.t / p.T; this.smoke.push({ x: lerp(p.x0, p.x1, k), y: lerp(p.y0, p.y1, k), vx: 0, vy: 0, r: 0.8, g: 1.2, t: 0, life: 1.6, c: 215 }); } } if (p.t >= p.T) { p.done = true; p.onHit(); } }
     this.proj = this.proj.filter(p => !p.done);
@@ -351,11 +353,13 @@ class Game {
 
 // ---------- AI commander ----------
 class AICommander {
-  constructor(team, faction, diff) { this.team = team; this.faction = faction; this.diff = diff; this.t = 2; this.artyT = 40; this.next = null; }
+  constructor(team, faction, diff) { this.team = team; this.faction = faction; this.diff = diff; this.t = 2; this.artyT = 40; this.airT = 75 + RNG() * 40; this.next = null; }
   update(dt) {
-    this.t -= dt; this.artyT -= dt;
+    this.t -= dt; this.artyT -= dt; this.airT -= dt;
     if (this.t > 0) return; this.t = 2;
     const g = G, team = this.team;
+    // the air arm: every minute or two, if there are points to spare
+    if (this.airT <= 0) { this.airT = (95 - this.diff * 15) + RNG() * 50; if (RNG() < 0.55 + this.diff * 0.1) g.air.aiUse(team); }
     const mine = g.units.filter(u => u.team === team && u.alive);
     const enemyVeh = g.vehicles.filter(v => v.team !== team && v.alive && g.visibleTo(v, team));
     // purchasing
@@ -365,6 +369,7 @@ class AICommander {
       const at = roster.filter(k => UNITS[k].icon === 'at' || UNITS[k].icon === 'td');
       let pool = RNG() < 0.62 ? inf : veh;
       if (enemyVeh.length && RNG() < 0.5) pool = at;
+      if (g.air.craft.some(c => c.team !== team && c.alive) && RNG() < 0.5) { const sa = roster.filter(k => UNITS[k].manpads); if (sa.length) pool = sa; }
       this.next = pick(pool);
       if (UNITS[this.next].cost > 600 && RNG() < 0.5) this.next = pick(inf);
     }

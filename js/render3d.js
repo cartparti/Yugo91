@@ -31,9 +31,9 @@ function lumpy(geo, amt, seed) {
 // graphics presets: pixel ratio cap, shadow map size, soft shadows, antialias, forest density
 // post: HDR post chain; ao: screen-space ambient occlusion; grass: density of near-camera grass; lights: dynamic light pool
 const GFX = {
-  low: { pr: 1, shadow: 1024, soft: false, aa: false, trees: 0.5, post: false, ao: false, grass: 0, lights: 1, fx: 1600, minScale: 0.6, soldierLod: 0.6 },
-  medium: { pr: 1.25, shadow: 2048, soft: false, aa: false, trees: 0.75, post: true, ao: false, grass: 0.45, lights: 2, fx: 3000, minScale: 0.65, soldierLod: 0.8 },
-  high: { pr: 1.5, shadow: 4096, soft: true, aa: false, trees: 1, post: true, ao: true, aoHalf: true, aoSamples: 12, grass: 1, lights: 4, fx: 4600, minScale: 0.7 },
+  low: { pr: 1.75, shadow: 1024, soft: false, aa: true, trees: 0.55, post: false, ao: false, grass: 0, lights: 1, fx: 1600, minScale: 0.75, soldierLod: 0.6 },
+  medium: { pr: 2, shadow: 2048, soft: false, aa: false, trees: 0.8, post: true, ao: false, grass: 0.45, lights: 2, fx: 3000, minScale: 0.75, soldierLod: 0.8 },
+  high: { pr: 2, shadow: 4096, soft: true, aa: false, trees: 1, post: true, ao: true, aoHalf: true, aoSamples: 12, grass: 1, lights: 4, fx: 4600, minScale: 0.75 },
 };
 
 class Renderer {
@@ -71,7 +71,7 @@ class Renderer {
     this.detailTex.encoding = THREE.LinearEncoding;
     this.leafTex = new THREE.CanvasTexture(seamlessNoiseCanvas(128, 41, 14, 3)); this.leafTex.wrapS = this.leafTex.wrapT = THREE.RepeatWrapping; this.leafTex.encoding = THREE.LinearEncoding;
     this.cloudTex = new THREE.CanvasTexture(seamlessNoiseCanvas(256, m.seed + 3, 48, 5)); this.cloudTex.wrapS = this.cloudTex.wrapT = THREE.RepeatWrapping;
-    this.fogU = { fogMap: { value: this.fogTex }, fogSize: { value: new THREE.Vector2(m.W, m.H) }, detailMap: { value: this.detailTex }, cloudMap: { value: this.cloudTex }, leafMap: { value: this.leafTex }, uTime: this.uTime, uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, uCutCam: { value: new THREE.Vector3() } };
+    this.fogU = { fogMap: { value: this.fogTex }, fogSize: { value: new THREE.Vector2(m.W, m.H) }, detailMap: { value: this.detailTex }, cloudMap: { value: this.cloudTex }, leafMap: { value: this.leafTex }, uTime: this.uTime, uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, uCutCam: { value: new THREE.Vector3() }, uCuts: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCutN: { value: 0 } };
     this.chimneys = [];
     this.buildTerrain();
     this.buildWater();
@@ -99,13 +99,13 @@ class Renderer {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fwp_ = vec4(transformed,1.0);\n#ifdef USE_INSTANCING\nfwp_ = instanceMatrix*fwp_;\n#endif\nvFwp=(modelMatrix*fwp_).xyz;');
       if (wind) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = vec3(position); { vec3 wp_ = (instanceMatrix*vec4(0.,0.,0.,1.)).xyz; float hh_ = max(position.y + 0.7, 0.0);
         float gust_ = sin(uTime*0.45 + wp_.x*0.012)*0.5 + 0.7; transformed.x += (sin(uTime*1.25 + wp_.x*0.05 + wp_.z*0.03)*0.03*gust_ + sin(uTime*4.7 + position.y*3.0 + position.z*2.0 + wp_.z)*0.008)*hh_; transformed.z += (cos(uTime*1.05 + wp_.z*0.05)*0.022*gust_ + cos(uTime*5.3 + position.x*3.0)*0.006)*hh_; }`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFwp; uniform sampler2D fogMap; uniform sampler2D detailMap; uniform vec2 fogSize; uniform sampler2D cloudMap; uniform float uTime; uniform vec4 uCut; uniform vec3 uCutCam; uniform sampler2D leafMap;')
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + (wind ? `if (uCut.w > 0.0 && vFwp.y > uCut.y + 1.0) { vec3 ab_ = uCutCam - uCut.xyz; float t_ = clamp(dot(vFwp - uCut.xyz, ab_)/dot(ab_, ab_), 0.0, 1.0); float d_ = length(vFwp - uCut.xyz - ab_*t_); float k_ = 1.0 - smoothstep(uCut.w*0.5, uCut.w, d_);
-          float bay_ = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y)*2.0, 4.0)*0.25 + mod(floor(gl_FragCoord.y*0.5), 2.0)*0.125; if (bay_ < k_*0.92) discard; }` : ''))
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFwp; uniform sampler2D fogMap; uniform sampler2D detailMap; uniform vec2 fogSize; uniform sampler2D cloudMap; uniform float uTime; uniform vec4 uCut; uniform vec3 uCutCam; uniform sampler2D leafMap;\nuniform vec4 uCuts[8]; uniform int uCutN;\nfloat cutK_(vec4 c){ if (c.w <= 0.0 || vFwp.y < c.y + 0.8) return 0.0; vec3 ab_ = uCutCam - c.xyz; float t_ = clamp(dot(vFwp - c.xyz, ab_)/dot(ab_, ab_), 0.0, 1.0); float d_ = length(vFwp - c.xyz - ab_*t_); return 1.0 - smoothstep(c.w*0.55, c.w, d_); }')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + (wind ? `{ float kk_ = cutK_(uCut); for (int i_ = 0; i_ < 8; i_++) { if (i_ >= uCutN) break; kk_ = max(kk_, cutK_(uCuts[i_])); }
+          if (kk_ > 0.0) { float bay_ = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y)*2.0, 4.0)*0.25 + mod(floor(gl_FragCoord.y*0.5), 2.0)*0.125; if (bay_ < kk_*0.94) discard; } }` : ''))
         .replace('#include <map_fragment>', '#include <map_fragment>\n' + (detail ? 'float dt_ = texture2D(detailMap, vFwp.xz/3.5).r*0.6 + texture2D(detailMap, vFwp.xz/23.0).r*0.4; diffuseColor.rgb *= 0.72 + dt_*0.56;' : ''))
 .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' + (cards ? 'normal *= faceDirection;' : ''))
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (detail ? `{ float h0_ = texture2D(detailMap, vFwp.xz/4.0).r*0.4 + texture2D(detailMap, vFwp.xz/13.0).r*0.6; vec3 dpx_ = dFdx(-vViewPosition), dpy_ = dFdy(-vViewPosition); float dhx_ = dFdx(h0_), dhy_ = dFdy(h0_);
-          vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*0.15; normal = normalize(abs(det_)*normal - gr_); }` : ''))
+          vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*0.15*(1.0 - smoothstep(140.0, 420.0, length(vViewPosition))); normal = normalize(abs(det_)*normal - gr_); }` : ''))
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat cl_ = texture2D(cloudMap, vFwp.xz/1100.0 + vec2(uTime*0.0035, -uTime*0.0014)).r; gl_FragColor.rgb *= mix(1.0, 0.66, smoothstep(0.46, 0.7, cl_));\nfloat fv_ = texture2D(fogMap, vFwp.xz/fogSize).a; vec3 gy_ = vec3(dot(gl_FragColor.rgb, vec3(.3,.59,.11))); gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(gl_FragColor.rgb, gy_, 0.55)*0.62, fv_);');
     };
     return mat;
@@ -197,9 +197,9 @@ class Renderer {
     const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 5).translate(0, 0.5, 0);
     const leafMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: true }), false, true, false);
     { const pv = leafMat.onBeforeCompile; leafMat.onBeforeCompile = sh => { pv(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-      { vec2 lq_ = vec2(vFwp.x + vFwp.y*0.55, vFwp.z - vFwp.y*0.45); float lf_ = texture2D(leafMap, lq_/1.6).r*0.6 + texture2D(leafMap, lq_/5.5).r*0.4; diffuseColor.rgb *= 0.55 + lf_*0.75; }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec2 lq_ = vec2(vFwp.x + vFwp.y*0.55, vFwp.z - vFwp.y*0.45); float lf_ = texture2D(leafMap, lq_/2.4).r*0.45 + texture2D(leafMap, lq_/5.5).r*0.55; diffuseColor.rgb *= 0.68 + lf_*0.5; }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { vec2 lq_ = vec2(vFwp.x + vFwp.y*0.55, vFwp.z - vFwp.y*0.45); float h0_ = texture2D(leafMap, lq_/1.6).r*0.65 + texture2D(leafMap, lq_/5.5).r*0.35; vec3 dpx_ = dFdx(-vViewPosition), dpy_ = dFdy(-vViewPosition); float dhx_ = dFdx(h0_), dhy_ = dFdy(h0_);
-        vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*${this.q.ao ? '0.6' : '0.0'}; normal = normalize(abs(det_)*normal - gr_); }`); }; leafMat.customProgramCacheKey = () => 'canopy'; }
+        vec3 r1_ = cross(dpy_, normal), r2_ = cross(normal, dpx_); float det_ = dot(dpx_, r1_); vec3 gr_ = sign(det_)*(dhx_*r1_ + dhy_*r2_)*${this.q.ao ? '0.35' : '0.0'}*(1.0 - smoothstep(150.0, 450.0, length(vViewPosition))); normal = normalize(abs(det_)*normal - gr_); }`); }; leafMat.customProgramCacheKey = () => 'canopy'; }
     const bushMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), false, true);
     const trunkMat = this.injectFog(new THREE.MeshStandardMaterial({ roughness: 1, color: '#ffffff' }), false, true);
     // instancing is split into spatial chunks so frustum culling (camera and shadow) skips what is off screen
@@ -454,7 +454,34 @@ class Renderer {
     f.filter = 'none'; f.globalCompositeOperation = 'source-over';
     this.fogTex.needsUpdate = true;
   }
+  // eye-level camera for Point Man: a sky dome, close near plane, shadows and fog laid out ahead of him
+  updateFpv(dt) {
+    const f = this.fpv, cam = this.camera;
+    if (!this.skyDome) {
+      const top = new THREE.Color('#6f8db0'), hz = this.haze.clone();
+      this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
+        uniforms: { top: { value: top }, hz: { value: hz } }, side: THREE.BackSide, depthWrite: false, fog: false,
+        vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+        fragmentShader: 'varying vec3 vP; uniform vec3 top, hz; void main(){ float h = normalize(vP).y; gl_FragColor = vec4(mix(hz, top, smoothstep(0.0, 0.55, h)), 1.0); }' }));
+      this.skyDome.renderOrder = -10; this.skyDome.frustumCulled = false; this.scene.add(this.skyDome);
+    }
+    this.skyDome.visible = true; this.skyDome.scale.setScalar(1300);
+    let sx = 0, sy = 0; if (this.shake > 0) { sx = rand(-1, 1) * this.shake * 0.04; sy = rand(-1, 1) * this.shake * 0.04; this.shake *= 0.88; if (this.shake < 0.2) this.shake = 0; }
+    cam.position.set(f.x, f.z + sy, f.y); this.skyDome.position.copy(cam.position);
+    cam.lookAt(f.x + f.dx * 50 + sx, f.z + f.dz * 50, f.y + f.dy * 50);
+    if (Math.abs(cam.fov - f.fov) > 0.05 || cam.near !== 0.25) { cam.fov += (f.fov - cam.fov) * Math.min(1, dt * 12 || 1); cam.near = 0.25; cam.far = 1600; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld();
+    const c = this.cam; c.x = clamp(f.cx, 0, this.m.W); c.y = clamp(f.cy, 0, this.m.H); c.z = 8; this.dist = 30;
+    this.scene.fog.near = 220; this.scene.fog.far = 1250;
+    const th = this.hAt(c.x, c.y), ext = 70;
+    this.sun.position.set(c.x + this.sunDir.x * 400, th + this.sunDir.y * 400, c.y + this.sunDir.z * 400);
+    this.sun.target.position.set(c.x, th, c.y); this.sun.target.updateMatrixWorld();
+    const sc = this.sun.shadow.camera; sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 50; sc.far = 900; sc.updateProjectionMatrix();
+  }
   updateCamera(dt) {
+    if (this.fpv) { this.updateFpv(dt); return; }
+    if (this.skyDome) this.skyDome.visible = false;
+    if (this.camera.near !== 5) { this.camera.fov = 30; this.camera.near = 5; this.camera.far = 6000; this.camera.updateProjectionMatrix(); }
     this.yaw += angDiff(this.yaw, this.yawT) * Math.min(1, dt * 8);
     const c = this.cam, m = this.m;
     c.x = clamp(c.x, 0, m.W); c.y = clamp(c.y, 0, m.H);
@@ -531,6 +558,11 @@ class Renderer {
     for (const f of this.m.flags) {
       const c = this.w2s(f.x, f.y); if (!on(c)) continue;
       const col = f.owner === pt ? '120,175,240' : f.owner === -1 ? '235,228,205' : '235,100,85';
+      if (this.fpv) { // eye level: a small letter tag over the village, no rings on the ground
+        const lp = this.w2s(f.x, f.y, 14); if (!on(lp)) continue; const dd = Math.hypot(f.x - this.fpv.x, f.y - this.fpv.y);
+        ctx.font = '700 11px "Barlow",sans-serif'; ctx.textAlign = 'center'; const lb = `${f.letter} · ${Math.round(dd)} m`, tw = ctx.measureText(lb).width + 12;
+        ctx.fillStyle = 'rgba(16,16,14,.6)'; ctx.fillRect(lp[0] - tw / 2, lp[1] - 16, tw, 15); ctx.fillStyle = `rgb(${col})`; ctx.fillText(lb, lp[0], lp[1] - 5); continue;
+      }
       ctx.strokeStyle = `rgba(${col},.55)`; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]); this.ring(ctx, f.x, f.y, 38, 0.3); ctx.stroke(); ctx.setLineDash([]);
       const p = Math.abs(f.prog) / 100;
       if ((f.owner === -1 && p > 0) || (f.owner >= 0 && p < 1)) { ctx.strokeStyle = f.prog > 0 ? 'rgba(120,175,240,.95)' : 'rgba(235,100,85,.95)'; ctx.lineWidth = 3; ctx.beginPath(); for (let k = 0; k <= 40 * p; k++) { const a = -Math.PI / 2 + k / 40 * TAU; const [sx, sy] = this.w2s(f.x + Math.cos(a) * 38, f.y + Math.sin(a) * 38, 0.3); k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.stroke(); }
@@ -541,6 +573,7 @@ class Renderer {
       ctx.fillStyle = `rgb(${col})`; ctx.fillRect(lp[0] - tw / 2, lp[1] - 20, 2, 18);
       ctx.fillStyle = '#ece6d2'; ctx.fillText(label, lp[0], lp[1] - 7);
     }
+    this.drawAirOverlay(ctx, on);
     // ghosts
     for (const [, gh] of g.ghosts) {
       const s = this.w2s(gh.x, gh.y); if (!on(s)) continue;
@@ -607,6 +640,15 @@ class Renderer {
         const lb = (ok ? '' : 'NOT FRIENDLY GROUND · ') + UNITS[ui.callUnit].name.toUpperCase(); ctx.font = '700 10px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 12;
         ctx.fillStyle = 'rgba(12,12,10,.82)'; ctx.fillRect(c[0] - tw / 2, c[1] - 34, tw, 15); ctx.fillStyle = `rgb(${col})`; ctx.fillText(lb, c[0], c[1] - 23); }
     }
+    if (ui.callAir && cw) { // run-in line from our edge, and the footprint of what will happen there
+      const a = g.air.defOf(pt, ui.callAir), ok = g.air.canTarget(pt, ui.callAir, cw[0], cw[1]), col = ok ? '160,210,255' : '240,90,75';
+      const e0 = this.w2s(pt === 0 ? Math.max(0, cw[0] - 420) : Math.min(this.m.W, cw[0] + 420), cw[1], 0.3), c = this.w2s(cw[0], cw[1], 0.3);
+      ctx.strokeStyle = `rgba(${col},.8)`; ctx.lineWidth = 1.6; ctx.setLineDash([10, 7]); ctx.beginPath(); ctx.moveTo(e0[0], e0[1]); ctx.lineTo(c[0], c[1]); ctx.stroke(); ctx.setLineDash([]);
+      const R = a.kind === 'gunship' ? 120 : a.kind === 'strike' ? (a.bombs - 1) * a.spacing / 2 + a.he.r : 14;
+      ctx.lineWidth = 1.8; this.ring(ctx, cw[0], cw[1], R, 0.3); ctx.stroke(); ctx.fillStyle = `rgba(${col},.08)`; ctx.fill();
+      const lb = (ok ? '' : 'CANNOT LAND HERE · ') + a.name.toUpperCase(); ctx.font = '700 10px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 12;
+      ctx.fillStyle = 'rgba(12,12,10,.82)'; ctx.fillRect(c[0] - tw / 2, c[1] - 34, tw, 15); ctx.fillStyle = `rgb(${col})`; ctx.fillText(lb, c[0], c[1] - 23);
+    }
     if (ui.artyMode && cw) {
       const a = ARTY[g.playerFaction].find(a => a.id === ui.artyMode), seen = g.visibleArea(cw[0], cw[1], pt), r = a.spread * (seen ? 1 : 1.6);
       ctx.strokeStyle = seen ? 'rgba(240,170,80,.95)' : 'rgba(240,120,80,.8)'; ctx.lineWidth = 1.8; ctx.setLineDash([8, 6]); this.ring(ctx, cw[0], cw[1], r); ctx.stroke(); ctx.setLineDash([]); this.ring(ctx, cw[0], cw[1], 2); ctx.stroke();
@@ -665,6 +707,7 @@ class Renderer {
     c.globalAlpha = 0.55; c.drawImage(this.fog, 0, 0, W, H); c.globalAlpha = 1;
     for (const b of m.buildings) if (!b.dead) { c.fillStyle = '#c9a089'; c.fillRect(b.cx * CS * sx, b.cy * CS * sy, Math.max(1.5, b.w * CS * sx), Math.max(1.5, b.h * CS * sy)); }
     for (const f of m.flags) { c.fillStyle = f.owner === g.playerTeam ? '#78b4f5' : f.owner === -1 ? '#ece6d2' : '#f06050'; c.beginPath(); c.arc(f.x * sx, f.y * sy, 6, 0, TAU); c.fill(); c.fillStyle = '#111'; c.font = '700 10px sans-serif'; c.textAlign = 'center'; c.fillText(f.letter, f.x * sx, f.y * sy + 3.5); }
+    if (g.air) for (const ac of g.air.craft) { if (!ac.alive) continue; c.fillStyle = ac.team === g.playerTeam ? '#cfe4ff' : '#ff8a74'; c.save(); c.translate(ac.x * sx, ac.y * sy); c.rotate(ac.hd); c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -4); c.lineTo(-2, 0); c.lineTo(-4, 4); c.closePath(); c.fill(); c.restore(); }
     for (const u of g.units) { if (!u.alive || (u.team !== g.playerTeam && !g.visibleTo(u, g.playerTeam))) continue; c.fillStyle = u.team === g.playerTeam ? (ui.sel.has(u) ? '#f0cd5a' : '#78b4f5') : '#f06050'; const s = u.kind === 'veh' ? 6 : 4; c.fillRect(u.x * sx - s / 2, u.y * sy - s / 2, s, s); }
     const corners = [[0, 0], [this.cv.clientWidth, 0], [this.cv.clientWidth, this.cv.clientHeight], [0, this.cv.clientHeight]].map(([x, y]) => this.s2w(x, y));
     if (corners.every(Boolean)) { c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.5; c.beginPath(); corners.forEach(([x, y], k) => k ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy)); c.closePath(); c.stroke(); }

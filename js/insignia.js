@@ -17,9 +17,9 @@ const METALS = ['gold', 'silver'];
 const PALETTE = { FNA: ['red', 'olive', 'blue', 'black', 'maroon'], KTO: ['green', 'blue', 'red', 'black', 'maroon'] };
 const DIVS = ['plain', 'pale', 'fess', 'bend', 'chevron', 'chief', 'quarter', 'bordure', 'saltire', 'cross'];
 const KTO_TOWNS = ['Vrbovac', 'Zabrđe', 'Hrastovac', 'Klenje', 'Bukovica', 'Brezje', 'Jasenovo', 'Kostrava', 'Mlinište', 'Studenac', 'Gaj', 'Dubrava'];
-const FNA_TYPES = { inf: ['Motorised', 'Infantry', 'Mountain', 'Guards Motorised', 'Partisan'], mg: ['Infantry', 'Motorised'], at: ['Anti-Tank', 'Motorised'], sn: ['Reconnaissance', 'Mountain'], mor: ['Mixed Artillery', 'Motorised'] };
+const FNA_TYPES = { inf: ['Motorised', 'Infantry', 'Mountain', 'Guards Motorised', 'Partisan'], mg: ['Infantry', 'Motorised'], at: ['Anti-Tank', 'Motorised'], sn: ['Reconnaissance', 'Mountain'], mor: ['Mixed Artillery', 'Motorised'], para: ['Airborne', 'Parachute'], manpad: ['Light Air Defence'] };
 const FNA_VEH = { tank: 'Armoured', ifv: 'Mechanised', rec: 'Reconnaissance', aa: 'Light Air Defence', td: 'Anti-Tank' };
-const KTO_TYPES = { inf: ['TO Battalion', 'Volunteer Battalion', 'Home Guard', 'Defence Battalion'], mg: ['TO Battalion', 'Home Guard'], at: ['Anti-Tank Detachment', 'Volunteer Battalion'], sn: ['Scout Detachment'], mor: ['TO Battalion'] };
+const KTO_TYPES = { inf: ['TO Battalion', 'Volunteer Battalion', 'Home Guard', 'Defence Battalion'], mg: ['TO Battalion', 'Home Guard'], at: ['Anti-Tank Detachment', 'Volunteer Battalion'], sn: ['Scout Detachment'], mor: ['TO Battalion'], para: ['Volunteer Parachute Detachment'], manpad: ['Air Defence Detachment'] };
 const KTO_VEH = { tank: 'Armoured Company', ifv: 'Armoured Company', rec: 'Mobile Company', aa: 'Mobile Company', td: 'Anti-Tank Company' };
 const KTO_VNAMES = ['GROM', 'ZORA', 'MRKI', 'SIVI', 'LJUTI', 'VIHOR', 'MUNJA', 'JUNAK', 'BRKO', 'GARAVI', 'ŠKORPION', 'DIDO'];
 const ROMAN = ['', '', ' II', ' III', ' IV', ' V', ' VI'];
@@ -193,6 +193,22 @@ function drawTypeGlyph(c, icon, cx, cy, s, col, bg) {
       P([[0.42, -0.26], [0.74, -0.26], [0.96, 0.04], [0.96, 0.32], [0.42, 0.32]]); R(-0.96, 0.02, 1.34, 0.3); R(-0.56, -0.16, 0.36, 0.2);
       for (const k of [0, 0.09, 0.18]) { c.save(); c.translate(-0.3, -0.12 + k); c.rotate(-0.55); R(0, -0.025, 0.72, 0.05); c.restore(); }
       wheels([-0.66, -0.3, 0.66], 0.4, 0.17); break;
+    case 'para': // parachute canopy over a man
+      c.moveTo(-0.72, -0.08); c.quadraticCurveTo(0, -0.8, 0.72, -0.08); c.lineTo(0.5, -0.03); c.lineTo(0.24, -0.08); c.lineTo(0, -0.03); c.lineTo(-0.24, -0.08); c.lineTo(-0.5, -0.03); c.closePath();
+      for (const x of [-0.6, -0.2, 0.2, 0.6]) { c.save(); c.translate(x, -0.06); c.rotate(Math.atan2(-x * 0.9, 0.5)); R(-0.018, 0, 0.036, 0.36 + Math.abs(x) * 0.12); c.restore(); }
+      c.moveTo(0.1, 0.3); c.arc(0, 0.3, 0.1, 0, TAU); R(-0.08, 0.38, 0.16, 0.2); break;
+    case 'heli': // helicopter, side on
+      c.ellipse(0.12, 0.08, 0.42, 0.2, 0, 0, TAU); R(-0.95, 0.02, 0.8, 0.09); P([[-0.95, 0.06], [-0.84, -0.24], [-0.76, -0.24], [-0.8, 0.06]]);
+      R(-0.88, -0.38, 1.82, 0.05); R(0.06, -0.36, 0.08, 0.2); R(-0.05, 0.3, 0.5, 0.04); R(0.02, 0.24, 0.04, 0.08); R(0.36, 0.24, 0.04, 0.08); break;
+    case 'jet': // light attack jet, side on
+      P([[-0.92, 0.04], [0.55, -0.02], [0.98, 0.07], [0.55, 0.16], [-0.92, 0.17]]); P([[-0.88, 0.05], [-0.76, -0.36], [-0.6, -0.36], [-0.56, 0.05]]);
+      P([[-0.22, 0.12], [0.22, 0.12], [-0.05, 0.42], [-0.32, 0.42]]); c.ellipse(0.42, -0.02, 0.18, 0.08, 0, 0, TAU); break;
+    case 'plane': // An-2 biplane
+      R(-0.9, -0.05, 1.55, 0.24); P([[-0.9, -0.03], [-0.82, -0.32], [-0.72, -0.32], [-0.72, -0.03]]); R(-0.5, -0.3, 1.0, 0.07); R(-0.42, 0.24, 0.84, 0.06);
+      R(-0.32, -0.25, 0.04, 0.5); R(0.28, -0.25, 0.04, 0.5); R(0.64, -0.1, 0.12, 0.36); R(0.78, -0.3, 0.05, 0.76); break;
+    case 'manpad': // man with a missile tube on his shoulder
+      c.moveTo(0.02, -0.22); c.arc(-0.08, -0.22, 0.1, 0, TAU); P([[-0.24, -0.08], [0.08, -0.08], [0.12, 0.52], [-0.28, 0.52]]);
+      c.save(); c.translate(-0.62, 0.12); c.rotate(-0.42); R(0, -0.055, 1.5, 0.11); R(1.3, -0.08, 0.2, 0.16); c.restore(); break;
     default: R(-0.5, -0.3, 1, 0.6);
   }
   c.fill(); c.restore();
@@ -201,7 +217,7 @@ function drawTypeGlyph(c, icon, cx, cy, s, col, bg) {
 (function injectTypeIcons() {
   if (typeof document === 'undefined') return;
   let css = '';
-  for (const ic of ['inf', 'mg', 'at', 'sn', 'mor', 'tank', 'td', 'ifv', 'rec', 'aa']) {
+  for (const ic of ['inf', 'mg', 'at', 'sn', 'mor', 'tank', 'td', 'ifv', 'rec', 'aa', 'para', 'heli', 'jet', 'plane', 'manpad']) {
     const cv = document.createElement('canvas'); cv.width = 88; cv.height = 56; const c = cv.getContext('2d');
     drawTypeGlyph(c, ic, 44, 28, 40, '#78b4f5', '#1b2733');
     css += `.ico.ico-${ic}{background:url(${cv.toDataURL()}) center/88% no-repeat,rgba(40,70,110,.35)}.ico.ico-${ic}::after,.ico.ico-${ic}::before{display:none}`;

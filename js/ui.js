@@ -10,7 +10,7 @@ class UI {
     this.speed = 1; this.paused = false; this.sfx = new Sfx();
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window && innerWidth < 1000;
     document.body.classList.toggle('touch', this.touch);
-    this.choice = { faction: 'FNA', diff: 1, gfx: loadPref('gfx') || (this.touch || innerWidth < 900 ? 'low' : 'high'), gore: loadPref('gore') || 'full' };
+    this.choice = { faction: 'FNA', diff: 1, gfx: loadPref('gfx') || (this.touch || innerWidth < 900 ? 'medium' : 'high'), gore: loadPref('gore') || 'full' };
     this.bindStart();
     this.menu = new Menu(this);
     PointMan.prototype.bindButtons.call({ ui: this });
@@ -61,13 +61,15 @@ class UI {
     $('enname').textContent = `Opposing: ${FACTIONS[g.aiFaction].name}`;
     $('roster').innerHTML = ROSTER[fac].map(k => { const u = UNITS[k]; return `<button class="ru" data-buy="${k}" title="${esc(u.desc)}"><span class="ico ico-${u.icon}"></span><span class="rn">${esc(u.name)}</span><span class="rc">${u.cost}</span><i class="cdbar"></i></button>`; }).join('');
     $('arty').innerHTML = ARTY[fac].map(a => `<button class="ru art" data-arty="${a.id}" title="${esc(a.desc)}"><span class="ico ico-art"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
+    $('airl').innerHTML = (AIR[fac] || []).map(a => `<button class="ru air" data-air="${a.id}" title="${esc(a.desc)}"><span class="ico ico-${a.icon}"></span><span class="rn">${esc(a.name)}</span><span class="rc">${a.cost}</span><i class="cdbar"></i></button>`).join('');
+    $('airl').querySelectorAll('[data-air]').forEach(b => b.addEventListener('click', () => this.startCall('air', b.dataset.air)));
     $('roster').querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => this.startCall('unit', b.dataset.buy)));
     $('arty').querySelectorAll('[data-arty]').forEach(b => b.addEventListener('click', () => this.startCall('arty', b.dataset.arty)));
     $('flags').innerHTML = g.map.flags.map((f, i) => `<span class="fl" data-fi="${i}" data-l="${f.letter}">${f.letter}</span>`).join('');
     $('flags').querySelectorAll('[data-fi]').forEach(b => b.addEventListener('click', () => { const f = g.map.flags[+b.dataset.fi]; this.r.cam.x = f.x; this.r.cam.y = f.y; }));
   }
   flashMsg(m) { const e = $('toast'); e.textContent = m; e.classList.add('show'); clearTimeout(this.tt); this.tt = setTimeout(() => e.classList.remove('show'), 1600); }
-  updateCursor() { this.cv.style.cursor = this.artyMode || this.callUnit ? 'crosshair' : this.order ? 'cell' : 'default'; document.querySelectorAll('[data-arty]').forEach(b => b.classList.toggle('armed', b.dataset.arty === this.artyMode)); document.querySelectorAll('[data-buy]').forEach(b => b.classList.toggle('armed', b.dataset.buy === this.callUnit)); document.querySelectorAll('[data-ord]').forEach(b => b.classList.toggle('armed', b.dataset.ord === this.order)); }
+  updateCursor() { this.cv.style.cursor = this.artyMode || this.callUnit || this.callAir ? 'crosshair' : this.order ? 'cell' : 'default'; document.querySelectorAll('[data-arty]').forEach(b => b.classList.toggle('armed', b.dataset.arty === this.artyMode)); document.querySelectorAll('[data-buy]').forEach(b => b.classList.toggle('armed', b.dataset.buy === this.callUnit)); document.querySelectorAll('[data-air]').forEach(b => b.classList.toggle('armed', b.dataset.air === this.callAir)); document.querySelectorAll('[data-ord]').forEach(b => b.classList.toggle('armed', b.dataset.ord === this.order)); }
   bindInput() {
     const cv = $('cv');
     window.addEventListener('resize', () => this.r && this.r.resize());
@@ -75,6 +77,7 @@ class UI {
         cv.addEventListener('mouseleave', () => { this.mouseIn = false; });
     cv.addEventListener('mousemove', e => {
       const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top; this.mouseIn = true;
+      if (this.pm && !this.touch) { this.pm.look(e.movementX || 0, e.movementY || 0, document.pointerLockElement ? 1 : 0.8); return; }
       if (this.drag && !this.pm) { if (this.drag.btn === 1 || this.drag.pan) { this.r.panScreen(-e.movementX, -e.movementY); } else if (this.drag.btn === 0 && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 6) this.box = { x0: Math.min(this.drag.x, this.mouse.x), y0: Math.min(this.drag.y, this.mouse.y), x1: Math.max(this.drag.x, this.mouse.x), y1: Math.max(this.drag.y, this.mouse.y) }; }
       this.hover();
     });
@@ -82,7 +85,7 @@ class UI {
       cv.focus();
       const r = cv.getBoundingClientRect(); this.mouse.x = e.clientX - r.left; this.mouse.y = e.clientY - r.top;
       if (this.pm) { this.pm.mouseDown(e); return; }
-      if (e.button === 0 && (this.artyMode || this.callUnit)) { this.placeCall(); return; }
+      if (e.button === 0 && (this.artyMode || this.callUnit || this.callAir)) { this.placeCall(); return; }
       if (e.button === 0 && this.order) { this.command(e.shiftKey); return; }
       this.drag = { x: this.mouse.x, y: this.mouse.y, btn: e.button, pan: e.button === 0 && this.keys[' '] };
     });
@@ -91,7 +94,7 @@ class UI {
       if (!this.drag) return;
       const d = this.drag; this.drag = null;
       if (d.btn === 0 && !d.pan) { if (this.box) this.boxSelect(e.shiftKey); else this.clickSelect(e.shiftKey); this.box = null; }
-      else if (d.btn === 2) { if (this.artyMode || this.callUnit) this.cancelCall(); else this.command(e.shiftKey, e.ctrlKey || e.altKey); }
+      else if (d.btn === 2) { if (this.artyMode || this.callUnit || this.callAir) this.cancelCall(); else this.command(e.shiftKey, e.ctrlKey || e.altKey); }
     });
     cv.addEventListener('dblclick', e => {
       const u = this.unitAt(this.mouse.x, this.mouse.y); if (!u || u.team !== 0) return;
@@ -113,10 +116,13 @@ class UI {
       if (!$('pausem').hidden) { if (k === 'escape') this.closePause(); return; }
       if (this.pm) { if (k === 'escape' && !e.repeat) { this.pm.exit(); return; } this.pm.key(k, true, e); return; }
       if (k === 'v' && !e.repeat) { this.takePoint(); return; }
-      if (k === 'escape' && !this.dz && !this.order && !this.artyMode && !this.callUnit && !this.sel.size && $('help').hidden) { this.openPause(); return; }
+      if (k === 'escape' && !this.dz && !this.order && !this.artyMode && !this.callUnit && !this.callAir && !this.sel.size && $('help').hidden) { this.openPause(); return; }
       if (k === ' ') { e.preventDefault(); }
       if (k === 'p' || k === 'pause') this.togglePause();
-      if (k === 'escape') { if (this.dz && !this.order && !this.artyMode && !this.callUnit) this.closeDossier(); this.order = null; if (this.artyMode || this.callUnit) this.cancelCall(); this.updateCursor(); if (!$('help').hidden) $('help').hidden = true; }
+      if (k === 'escape') { if (this.dz && !this.order && !this.artyMode && !this.callUnit && !this.callAir) this.closeDossier(); this.order = null; if (this.artyMode || this.callUnit || this.callAir) this.cancelCall(); this.updateCursor(); if (!$('help').hidden) $('help').hidden = true; }
+      if (k === 'i') { if (this.dz) this.closeDossier(); else { const sq = [...this.sel].find(u => u.soldiers && u.alive); if (sq) this.openDossier(sq.soldiers.find(o => o.alive)); } }
+      if (this.dz && (k === ',' || k === '<')) this.cycleDossier(-1);
+      if (this.dz && (k === '.' || k === '>')) this.cycleDossier(1);
       if (k === 'a' && !e.ctrlKey) this.setOrder('amove');
       if (k === 'f') this.setOrder('fast');
       if (k === 'r') this.setOrder('reverse');
@@ -148,6 +154,8 @@ class UI {
     $('cbx').addEventListener('click', () => this.cancelCall());
     $('fsbtn').addEventListener('click', () => { const d = document; if (d.fullscreenElement) d.exitFullscreen().catch(() => {}); else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => this.flashMsg('Full screen is not available here')); else this.flashMsg('Full screen is not available here'); });
     $('dzclose').addEventListener('click', () => this.closeDossier());
+    $('dzfile').addEventListener('click', () => { const o = $('dzpaper').hidden; $('dzpaper').hidden = !o; $('dossier').classList.toggle('file', o); $('dzfile').classList.toggle('on', o); this.renderDossier(true); });
+    $('dzsquad').addEventListener('click', e => { const b = e.target.closest('[data-sid]'); if (!b || !this.dz) return; const s = this.dz.squad.soldiers.find(x => x.id === +b.dataset.sid); if (s) { this.openDossier(s); if (this.follow) this.follow = s; } });
     $('dzprev').addEventListener('click', () => this.cycleDossier(-1));
     $('dznext').addEventListener('click', () => this.cycleDossier(1));
     $('dzfollow').addEventListener('click', () => { this.follow = this.follow ? null : this.dz; $('dzfollow').classList.toggle('on', !!this.follow); });
@@ -218,11 +226,16 @@ class UI {
   }
   // a single tap: arm-mode first, then own unit → select, enemy → attack, ground → move
   tap() {
-    if (this.artyMode || this.callUnit) { this.placeCall(); return; }
+    if (this.artyMode || this.callUnit || this.callAir) { this.placeCall(); return; }
     const own = this.unitAt(this.mouse.x, this.mouse.y, 0);
     if (this.order) { this.command(false); return; }
     const man = this.soldierAt(this.mouse.x, this.mouse.y);
     if (man && (man.squad.team === 0 || !man.alive || !this.sel.size)) { if (man.alive && man.squad.team === 0) { this.sel.clear(); this.sel.add(man.squad); this.refreshSel(); } this.openDossier(man); return; }
+    // tapping a squad that is already selected opens the card of the man nearest your finger
+    if (own && own.soldiers && this.sel.size === 1 && this.sel.has(own) && !(this.lastTapU === own && performance.now() - this.lastTapT < 350) && performance.now() - (this.lastTapT || 0) > 450) {
+      const w = this.r.s2w(this.mouse.x, this.mouse.y); let best = null, bd = 1e9; for (const o of own.soldiers) { if (!o.alive) continue; const d = w ? dist(o.x, o.y, w[0], w[1]) : 0; if (d < bd) { bd = d; best = o; } }
+      if (best) { this.openDossier(best); this.lastTapT = performance.now(); this.lastTapU = null; return; }
+    }
     if (own) { const now = performance.now(); if (this.lastTapU === own && now - this.lastTapT < 350) { for (const o of this.game.units) if (o.team === 0 && o.type === own.type) this.sel.add(o); } else { this.sel.clear(); this.sel.add(own); } this.lastTapU = own; this.lastTapT = now; this.refreshSel(); return; }
     if (this.sel.size) this.command(false);
   }
@@ -286,7 +299,7 @@ class UI {
   teardown() {
     if (this.pm) this.pm.exit();
     if (this.r) { try { this.r.dispose(); } catch (e) { console.warn(e); } }
-    this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null; this.callUnit = null; this.callPt = null; this.camGo = null; $('callbar').hidden = true; $('hud').classList.remove('calling', 'drawer-open');
+    this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null; this.callUnit = null; this.callAir = null; this.callPt = null; this.camGo = null; $('callbar').hidden = true; $('log').innerHTML = ''; this.logEls = null; $('hud').classList.remove('calling', 'drawer-open');
     $('hud').hidden = true; $('end').hidden = true; $('deploy').hidden = true; $('dossier').hidden = true; $('help').hidden = true;
   }
   quitToMenu() { this.teardown(); $('start').hidden = false; this.menu.page('skirmish'); }
@@ -380,12 +393,12 @@ class UI {
   // ---- call-ins: reinforcements to a landing zone you pick, fire missions on a spot you pick ----
   setDrawer(o) { $('side').classList.toggle('open', o); $('drawer').classList.toggle('on', o); $('hud').classList.toggle('drawer-open', o); }
   startCall(kind, id) {
-    const g = this.game, item = kind === 'unit' ? UNITS[id] : ARTY[g.playerFaction].find(a => a.id === id);
+    const g = this.game, item = kind === 'unit' ? UNITS[id] : kind === 'air' ? (AIR[g.playerFaction] || []).find(a => a.id === id) : ARTY[g.playerFaction].find(a => a.id === id);
     if (!item) return;
-    if ((kind === 'unit' ? this.callUnit : this.artyMode) === id) { this.cancelCall(); return; }
+    if ((kind === 'unit' ? this.callUnit : kind === 'air' ? this.callAir : this.artyMode) === id) { this.cancelCall(); return; }
     if (g.points[0] < item.cost) { this.flashMsg(`Need ${item.cost} command points`); return; }
     if ((g.cool[0][id] || 0) > g.time) { this.flashMsg(`${item.name} ready in ${Math.ceil(g.cool[0][id] - g.time)}s`); return; }
-    this.callUnit = kind === 'unit' ? id : null; this.artyMode = kind === 'arty' ? id : null; this.callPt = null; this.order = null;
+    this.callUnit = kind === 'unit' ? id : null; this.artyMode = kind === 'arty' ? id : null; this.callAir = kind === 'air' ? id : null; this.callPt = null; this.order = null;
     if (this.touch) this.setDrawer(false);
     // if no friendly landing ground is in view, glide the camera to the nearest piece of it
     if (kind === 'unit' && this.r) {
@@ -398,18 +411,23 @@ class UI {
     }
     this.updateCallbar(); this.updateCursor();
   }
-  cancelCall() { this.callUnit = null; this.artyMode = null; this.callPt = null; this.updateCallbar(); this.updateCursor(); }
+  cancelCall() { this.callUnit = null; this.artyMode = null; this.callAir = null; this.callPt = null; this.updateCallbar(); this.updateCursor(); }
   callWorld() {
     if (this.callPt) return [this.callPt.x, this.callPt.y];
     if (!this.touch && this.mouseIn && this.r) return this.r.s2w(this.mouse.x, this.mouse.y);
     return null;
   }
   updateCallbar() {
-    const bar = $('callbar'), g = this.game, on = !!(this.callUnit || this.artyMode);
+    const bar = $('callbar'), g = this.game, on = !!(this.callUnit || this.artyMode || this.callAir);
     bar.hidden = !on; $('hud').classList.toggle('calling', on); if (!on) return;
     const verb = this.touch ? 'Tap' : 'Click', pt = this.callPt;
     let txt;
-    if (this.callUnit) {
+    if (this.callAir) {
+      const a = g.air.defOf(0, this.callAir), ok = pt && g.air.canTarget(0, this.callAir, pt.x, pt.y), troops = a.kind === 'lift' || a.kind === 'drop';
+      const what = { lift: 'the landing zone', drop: 'the drop zone', gunship: 'the area to hunt over', strike: 'the target for the bomb run' }[a.kind];
+      txt = `<b>${esc(a.name)}</b> <i>${a.cost} CP</i><span>${!pt ? `${verb} ${what} anywhere on the map.${troops ? ' Enemy guns along the way can bring it down.' : ''}` : ok ? (troops ? 'Zone marked. Confirm to send them in.' : 'Target marked. Confirm the mission.') : 'They cannot land there: pick open ground.'}</span>`;
+      $('cbok').disabled = !ok;
+    } else if (this.callUnit) {
       const u = UNITS[this.callUnit], ok = pt && g.inZone(0, pt.x, pt.y);
       txt = `<b>${esc(u.name)}</b> <i>${u.cost} CP</i><span>${!pt ? `${verb} a landing zone inside the blue areas: your start line or a village you hold.` : ok ? 'Landing zone marked. Confirm to send them.' : 'Outside friendly ground. Pick a spot inside the blue areas.'}</span>`;
       $('cbok').disabled = !ok;
@@ -427,7 +445,11 @@ class UI {
   }
   commitCall(x, y) {
     const g = this.game;
-    if (this.callUnit) {
+    if (this.callAir) {
+      if (!g.air.canTarget(0, this.callAir, x, y)) { this.flashMsg('Pick open ground'); return; }
+      if (!g.air.call(0, this.callAir, x, y)) { this.flashMsg('Not enough command points or aircraft not ready'); return; }
+      this.marks.push({ x, y, t: performance.now(), col: 'rgba(160,210,255,A)' });
+    } else if (this.callUnit) {
       if (!g.inZone(0, x, y)) { this.flashMsg('Pick a spot inside the blue areas'); return; }
       if (!g.callIn(0, this.callUnit, x, y)) { this.flashMsg('Not enough command points or still on cooldown'); return; }
       this.marks.push({ x, y, t: performance.now(), col: 'rgba(120,180,245,A)' });
@@ -465,7 +487,7 @@ class UI {
     }
     tip.innerHTML = html; tip.hidden = !html || !this.mouseIn;
     tip.style.transform = `translate(${Math.min(this.mouse.x + 16, this.cv.clientWidth - 230)}px,${this.mouse.y + 18}px)`;
-    this.cv.style.cursor = this.artyMode || this.callUnit ? 'crosshair' : this.order ? 'cell' : u && u.team === 1 && this.sel.size ? 'crosshair' : 'default';
+    this.cv.style.cursor = this.artyMode || this.callUnit || this.callAir ? 'crosshair' : this.order ? 'cell' : u && u.team === 1 && this.sel.size ? 'crosshair' : 'default';
   }
   refreshSel() {
     for (const u of [...this.sel]) if (!u.alive) this.sel.delete(u);
@@ -499,7 +521,7 @@ class UI {
   renderDossier(force) {
     const s = this.dz; if (!s || $('dossier').hidden) return;
     const g = this.game, p = s.p, f = FACTIONS[s.squad.faction] || FACTIONS.FNA, mine = s.squad.team === 0, known = mine || !s.alive, cnd = conditionOf(s);
-    const key = `${s.id}|${p.pv || 0}|${s.alive}|${Math.round(s.hp)}|${Math.floor(g.time / 5)}|${s.atAmmo}|${Math.round(s.fear / 5)}|${activityOf(s)}|${s.covReal ? coverWord(s.cov) : ""}${s.covSrc || ""}`;
+    const key = `${s.id}|${s.ammo}|${s.nades}|${p.kills}|${s.squad.soldiers.map(o => o.alive ? Math.round(o.hp / 10) : 'x').join('')}|${$('dzpaper').hidden}|${p.pv || 0}|${s.alive}|${Math.round(s.hp)}|${Math.floor(g.time / 5)}|${s.atAmmo}|${Math.round(s.fear / 5)}|${activityOf(s)}|${s.covReal ? coverWord(s.cov) : ""}${s.covSrc || ""}`;
     if (!force && key === this.dzKey) return; this.dzKey = key;
     const picKey = `${s.id}|${p.wounds.length}|${s.alive}|${known}`;
     if (this.dzPic !== picKey) { this.dzPic = picKey; const cv = $('dzpic'); drawPortrait(cv, s); if (!known) { const c = cv.getContext('2d'); c.fillStyle = 'rgba(20,20,18,.55)'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#e8e0c8'; c.font = 'bold 26px "Courier New",monospace'; c.textAlign = 'center'; c.fillText('UNKNOWN', cv.width / 2, cv.height * 0.55); } }
@@ -510,9 +532,23 @@ class UI {
     $('dznick').textContent = known && p.nick ? `called "${p.nick}"` : '';
     $('dzrole').innerHTML = `${esc(s.role)} · ${esc(s.squad.name)}${s.squad.bn ? `<span class="dz-bn"><img src="${bnUrl(s.squad)}" alt="">${esc(s.squad.bn.name)}</span>` : ''}`;
     const st = $('dzstamp'); st.className = 'dz-stamp ' + (known ? cnd.k : 'unk'); st.textContent = known ? (cnd.k === 'kia' ? 'K.I.A.' : cnd.k === 'fit' ? 'Fit' : cnd.k === 'light' ? 'Wounded' : cnd.k === 'wound' ? 'Wounded' : 'Critical') : 'Observed';
-    const scroll = $('dzpaper').scrollTop, E = esc;
-    const wl = p.wounds.slice().reverse().map(w => `<div class="dz-w"><b>${clockStr(w.t)}</b><span>${w.site === 'shrapnel' ? 'Shrapnel' : w.site === 'crush' ? 'Crush injuries' : 'Gunshot, ' + E(w.site)} <span style="color:#5a4c33">(${E(w.w)})</span></span></div>`).join('');
     const tib = Math.max(0, (s.alive ? g.time : p.died.t) - (p.joined || 0)), acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
+    const scroll = $('dzpaper').scrollTop, E = esc;
+    // live card
+    const nerve = clamp(100 - s.fear, 0, 100), hpc = s.hp > 60 ? '#8fd16a' : s.hp > 30 ? '#e2c25a' : '#ff5a44', nvc = nerve > 60 ? '#a6d67e' : nerve > 30 ? '#e2b149' : '#c3513e';
+    const covTxt = s.alive && known ? (s.covReal ? `${coverWord(s.cov)} cover${s.covSrc ? ': ' + E(s.covSrc) : ''}` : 'in the open') : '';
+    const wName = (kitLines(s).find(l => l[0] === 'Weapon') || [0, s.w.name])[1].split(' · ')[0];
+    let live = `<div class="dz-bars"><span>Health</span><i><s style="width:${clamp(s.hp, 0, 100)}%;background:${hpc}"></s></i><b>${Math.max(0, Math.round(s.hp))}%</b>`;
+    if (s.alive && known) live += `<span>Nerve</span><i><s style="width:${nerve}%;background:${nvc}"></s></i><b>${s.fear > 70 ? 'Panic' : s.fear > 40 ? 'Shaken' : 'Steady'}</b>`;
+    live += `</div>`;
+    if (s.alive) live += `<div class="dz-now">${E(activityOf(s))}${covTxt ? ` <span>· ${covTxt}</span>` : ''}</div>`;
+    else if (p.died) live += `<div class="dz-now">${E(p.died.cause)} at ${clockStr(p.died.t)}${p.died.by ? ` <span>· by ${E(p.died.by)}</span>` : ''}</div>`;
+    if (known) live += `<div class="dz-kit"><span><b>${E(wName)}</b>${s.ammo !== Infinity && s.w.ammo ? ` ${s.ammo} rds` : ''}</span>${s.at ? `<span>${E(s.at.name.split(' ')[0])} ×${s.atAmmo}</span>` : ''}${s.nades ? `<span>${s.nades} grenade${s.nades > 1 ? 's' : ''}</span>` : ''}<span>${p.kills} kill${p.kills === 1 ? '' : 's'} · ${acc}% hits</span></div>`;
+    $('dzlive').innerHTML = live;
+    $('dzsquad').innerHTML = mine ? s.squad.soldiers.map(o => { const k = !o.alive ? 'kia' : o.hp < 35 ? 'crit' : o.hp < 75 ? 'hurt' : ''; const ab = o.role === 'Squad leader' ? 'SL' : /machine|gunner/i.test(o.role) ? (o.at ? 'AT' : 'MG') : o.at ? 'AT' : o.role.slice(0, 2).toUpperCase();
+      return `<button data-sid="${o.id}" class="${k}${o === s ? ' on' : ''}" title="${E(o.p.rank + ' ' + o.p.first + ' ' + o.p.last + ' · ' + o.role)}">${ab} ${E(o.p.last.slice(0, 6))}<i style="width:${clamp(o.hp, 0, 100)}%"></i></button>`; }).join('') : '';
+    if ($('dzpaper').hidden) { $('dztake').hidden = !(s.alive && mine && !s.pm && !g.deploy); return; }
+    const wl = p.wounds.slice().reverse().map(w => `<div class="dz-w"><b>${clockStr(w.t)}</b><span>${w.site === 'shrapnel' ? 'Shrapnel' : w.site === 'crush' ? 'Crush injuries' : 'Gunshot, ' + E(w.site)} <span style="color:#5a4c33">(${E(w.w)})</span></span></div>`).join('');
     let html = '';
     if (known) html += `<div class="dz-sec"><h4>Personal particulars</h4><dl class="dz-grid">
       <dt>Born</dt><dd>${E(p.dob)}, ${E(p.born)}</dd><dt>Age</dt><dd>${p.age}</dd><dt>Height</dt><dd>${p.height} cm · ${p.weight} kg</dd><dt>Blood group</dt><dd>${p.blood}</dd>
@@ -540,18 +576,32 @@ class UI {
     const cdUpd = (sel, key, getCost) => document.querySelectorAll(sel).forEach(b => {
       const k = b.dataset[key], cool = (g.cool[0][k] || 0) - g.time, cost = getCost(k);
       b.classList.toggle('poor', g.points[0] < cost); b.classList.toggle('cool', cool > 0);
-      const total = key === 'buy' ? UNITS[k].cd : ARTY[g.playerFaction].find(a => a.id === k).cd;
+      const total = key === 'buy' ? UNITS[k].cd : key === 'air' ? g.air.defOf(0, k).cd : ARTY[g.playerFaction].find(a => a.id === k).cd;
       b.querySelector('.cdbar').style.width = cool > 0 ? `${cool / total * 100}%` : '0';
     });
     cdUpd('[data-buy]', 'buy', k => UNITS[k].cost);
     cdUpd('[data-arty]', 'arty', k => ARTY[g.playerFaction].find(a => a.id === k).cost);
-    $('log').innerHTML = g.logs.filter(l => g.time - l.t < 25).map(l => `<div class="${l.team === 0 ? 'lb' : l.team === 1 ? 'lr' : ''}" style="opacity:${clamp(1.4 - (g.time - l.t) / 20, 0.2, 1)}">${esc(l.msg)}</div>`).join('');
+    cdUpd('[data-air]', 'air', k => g.air.defOf(0, k).cost);
+    this.updateLog();
     this.refreshSel(); this.renderDossier();
     if (g.over && $('end').hidden) {
       $('end').hidden = false; $('hud').hidden = true;
       $('endt').textContent = g.over.win ? 'Victory' : 'Defeat';
       $('endp').textContent = g.over.win ? `The ${FACTIONS[g.aiFaction].short} line has collapsed. The valley is yours after ${m} minutes of fighting.` : `Your reserves are spent. The ${FACTIONS[g.aiFaction].short} hold the valley.`;
     }
+  }
+  // battle log: entries are created once and kept, so their slide-in plays once instead of restarting every frame
+  updateLog() {
+    const g = this.game, box = $('log'), max = this.touch ? 3 : 6;
+    const live = g.logs.filter(l => g.time - l.t < 22).slice(0, max);
+    if (!this.logEls) this.logEls = new Map();
+    for (const [l, el] of this.logEls) if (!live.includes(l)) { el.remove(); this.logEls.delete(l); }
+    live.forEach((l, i) => {
+      let el = this.logEls.get(l);
+      if (!el) { el = document.createElement('div'); el.className = l.team === 0 ? 'lb' : l.team === 1 ? 'lr' : ''; el.textContent = l.msg; this.logEls.set(l, el); }
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+      const o = clamp(1.4 - (g.time - l.t) / 16, 0, 1).toFixed(2); if (el.style.opacity !== o) el.style.opacity = o;
+    });
   }
   loop(t) {
     requestAnimationFrame(tt => this.loop(tt));

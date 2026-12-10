@@ -463,43 +463,76 @@ class Vehicle {
   update(dt) {
     const map = G.map;
     this.shaken = Math.max(0, this.shaken - dt); this.reveal = Math.max(0, this.reveal - dt); this.flash = Math.max(0, this.flash - dt); this.recoil = Math.max(0, this.recoil - dt * 3);
-    // movement
-    let want = 0;
-    if (this.path && !this.immobile) {
-      let [px, py] = this.path[this.pi];
-      let d = dist(this.x, this.y, px, py);
-      if (d < 3.5) { this.pi++; if (this.pi >= this.path.length) { this.path = null; } }
-      if (this.path) {
-        [px, py] = this.path[this.pi]; d = dist(this.x, this.y, px, py);
-        let ang = Math.atan2(py - this.y, px - this.x);
-        if (this.reverse) ang += Math.PI;
+    // movement: look ahead along the route, slow for bends, keep the hull off walls, back out when stuck
+    let want = 0, steerTo = null;
+    const track = this.def.move === 'track', len = this.def.len || 6, wid = this.def.wid || 3;
+    if (this.unstickT > 0) { // reversing out of a jam
+      this.unstickT -= dt; this.hd += this.unstickDir * (track ? 1.1 : 0.7) * dt; want = -this.def.speed * 0.35;
+      if (this.unstickT <= 0 && this.path) { const last = this.path[this.path.length - 1]; const keep = this.repath; this.order(last[0], last[1], this.mode); this.repath = keep; }
+    } else if (this.path && !this.immobile) {
+      // drop waypoints we are on or have driven past
+      while (this.pi < this.path.length) {
+        const [px, py] = this.path[this.pi], d = dist(this.x, this.y, px, py);
+        const nx2 = this.path[this.pi + 1];
+        const passed = nx2 && ((this.x - px) * (nx2[0] - px) + (this.y - py) * (nx2[1] - py)) > 0 && d < 9;
+        if (d < 3.5 || passed) this.pi++; else break;
+      }
+      if (this.pi >= this.path.length) { this.path = null; this.repath = 0; }
+      else {
+        // pure pursuit: a carrot further along the path, farther when going faster
+        const look = 5 + Math.abs(this.speed) * 0.7; let cx = this.x, cy = this.y, left = look, k = this.pi, tx = this.path[k][0], ty = this.path[k][1];
+        { const d0 = dist(cx, cy, tx, ty); if (d0 >= left) { tx = cx + (tx - cx) / d0 * left; ty = cy + (ty - cy) / d0 * left; left = 0; } else { left -= d0; cx = tx; cy = ty; } }
+        while (left > 0 && k + 1 < this.path.length) { const [ax, ay] = this.path[k + 1], dd = dist(cx, cy, ax, ay); if (dd >= left) { tx = cx + (ax - cx) / dd * left; ty = cy + (ay - cy) / dd * left; left = 0; } else { left -= dd; cx = tx = ax; cy = ty = ay; } k++; }
+        steerTo = [tx, ty];
+        const fin = this.path[this.path.length - 1], dEnd = dist(this.x, this.y, fin[0], fin[1]);
+        let ang = Math.atan2(ty - this.y, tx - this.x); if (this.reverse) ang += Math.PI;
+        // steer round other vehicles in the way instead of stopping dead
+        for (const o of G.vehicles) {
+          if (o === this || !o.alive) continue; const ox = o.x - this.x, oy = o.y - this.y, od = Math.hypot(ox, oy), R = (len + o.def.len) * 0.5 + 2;
+          if (od > R + 8 || od < 0.1) continue; const fa = Math.cos(ang) * ox + Math.sin(ang) * oy; if (fa <= 0) continue;
+          const side = -Math.sin(ang) * ox + Math.cos(ang) * oy; ang -= Math.sign(side || 1) * 0.7 * clamp(1 - (od - R) / 8, 0, 1);
+        }
+        // keep the hull off walls: feel ahead at the front corners and bear away from the blocked side
+        const fx = Math.cos(this.hd), fy = Math.sin(this.hd), rx = -fy, ry = fx, fl = len * 0.6 + 1.5, sd = wid * 0.5;
+        const lOk = map.passable(this.x + fx * fl - rx * sd, this.y + fy * fl - ry * sd, this.def.move), rOk = map.passable(this.x + fx * fl + rx * sd, this.y + fy * fl + ry * sd, this.def.move);
+        if (!this.reverse && lOk !== rOk) ang += (lOk ? -0.5 : 0.5);
         const da = angDiff(this.hd, ang);
-        const turn = (this.def.move === 'track' ? 1.0 : 0.8) * dt;
+        const turn = (track ? 1.15 : 0.85) * dt * (track && Math.abs(da) > 0.9 ? 1.25 : 1);
         this.hd += clamp(da, -turn, turn);
         const c = map.costs[MOVE_IDX[this.def.move]][map.idx(this.x, this.y)];
         const engagedHalt = this.mode === 'amove' && this.targets.length;
-        want = engagedHalt ? 0 : this.def.speed / Math.min(c, 5) * (Math.abs(da) > 0.6 ? 0.25 : 1) * (this.reverse ? 0.4 : 1);
-        const lastLeg = this.pi === this.path.length - 1;
-        if (lastLeg) want = Math.min(want, d * 0.8 + 1);
+        // slow into bends; tracks pivot on the spot for a hard turn, wheels creep round
+        const bend = Math.abs(da), turnK = track ? (bend > 0.9 ? 0 : clamp(1 - bend / 1.1, 0.25, 1)) : clamp(1 - bend / 1.5, 0.2, 1);
+        want = engagedHalt ? 0 : this.def.speed / Math.min(c, 5) * turnK * (this.reverse ? 0.4 : 1);
+        want = Math.min(want, dEnd * 0.7 + 1.2);
       }
     }
     this.speed += clamp(want - this.speed, -6 * dt, 2.5 * dt);
-    if (this.speed > 0.05) {
+    if (Math.abs(this.speed) > 0.05) {
       const dir = this.reverse ? -1 : 1;
       const nx = this.x + Math.cos(this.hd) * this.speed * dt * dir, ny = this.y + Math.sin(this.hd) * this.speed * dt * dir;
-      const ok = map.passable(nx, ny, this.def.move);
+      // the nose (or tail when backing) must be on drivable ground, not just the centre
+      const sg = Math.sign(this.speed * dir), noseX = nx + Math.cos(this.hd) * sg * len * 0.45, noseY = ny + Math.sin(this.hd) * sg * len * 0.45;
+      const ok = map.passable(nx, ny, this.def.move) && map.passable(noseX, noseY, this.def.move);
       let blocked = false;
       if (this.stuck < 1.5) for (const o of G.vehicles) {
-        if (o === this) continue; const od = dist(nx, ny, o.x, o.y);
-        if (od < (this.def.len + o.def.len) * 0.36 && od < dist(this.x, this.y, o.x, o.y)) blocked = true;
+        if (o === this || !o.alive) continue; const od = dist(nx, ny, o.x, o.y);
+        if (od < (len + o.def.len) * 0.36 && od < dist(this.x, this.y, o.x, o.y)) blocked = true;
       }
-      if (ok && !blocked) { this.x = nx; this.y = ny; if (this.speed > 0.5) this.stuck = Math.max(0, this.stuck - dt); }
+      if (ok && !blocked) { this.x = nx; this.y = ny; if (Math.abs(this.speed) > 0.5) this.stuck = Math.max(0, this.stuck - dt); }
       else {
+        if (this.unstickT > 0) this.unstickT = 0.001; // backing into something too: stop reversing and replan
         this.speed *= 0.3; this.stuck += dt;
-        if (this.stuck > 3 && this.path) {
+        if (this.stuck > 1.4 && this.path) {
           this.stuck = 0; const last = this.path[this.path.length - 1];
-          if (dist(this.x, this.y, last[0], last[1]) < 20 || this.repath > 2) { this.path = null; this.repath = 0; }
-          else { this.repath = (this.repath || 0) + 1; const keep = this.repath; this.order(last[0], last[1], this.mode); this.repath = keep; }
+          if (dist(this.x, this.y, last[0], last[1]) < 12 || this.repath > 3) { this.path = null; this.repath = 0; }
+          else {
+            this.repath = (this.repath || 0) + 1;
+            // back out towards the open side, then plan again from there
+            const fx = Math.cos(this.hd), fy = Math.sin(this.hd), rx = -fy, ry = fx;
+            const lFree = map.passable(this.x + fx * len * 0.5 - rx * wid, this.y + fy * len * 0.5 - ry * wid, this.def.move);
+            this.unstickDir = lFree ? 1 : -1; this.unstickT = 1.6;
+          }
         }
       }
       // crush infantry? push them aside

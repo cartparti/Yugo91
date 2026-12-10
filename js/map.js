@@ -215,6 +215,14 @@ class GameMap {
       }
       this.costs[m][i] = c;
     }
+    // vehicles: ground next to a house, a wall of trees or the river costs more, so routes keep a hull's width clear
+    const gw = this.gw, gh = this.gh;
+    for (let m = 1; m < 3; m++) {
+      const c = this.costs[m], near = new Uint8Array(n);
+      for (let i = 0; i < n; i++) if (c[i] === Infinity) { const cx = i % gw, cy = (i / gw) | 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < gw && y < gh) near[y * gw + x] = 1; } }
+      for (let i = 0; i < n; i++) if (near[i] && c[i] < Infinity) { const t = this.t[i]; c[i] *= t === T.ROAD || t === T.BRIDGE || t === T.TRACK ? 1.25 : 1.7; }
+    }
   }
   // ---- line of sight ----
   // a bullet's path: only the ground and buildings stop it (crops and leaves do not). Returns the fraction of the way it gets.

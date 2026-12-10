@@ -69,12 +69,17 @@ const UNITS = {
   kto_t34: { f: 'KTO', kind: 'veh', name: 'T-34-85', icon: 'tank', cost: 330, cd: 45, desc: 'Taken from a Territorial Defence reserve depot, forty years after it was built.', move: 'track', speed: 8.5, len: 6.1, wid: 3.0, hp: 130, armor: { f: 90, s: 45, r: 45, t: 20 }, sight: 260, guns: ['zis85', 'pkt'], barrel: 3.6, turret: 1.3, model: 'tank' },
   kto_m36: { f: 'KTO', kind: 'veh', name: 'M36 Jackson', icon: 'td', cost: 380, cd: 50, desc: 'American-built tank destroyer from old reserve stocks. 90mm gun, open-topped turret.', move: 'track', speed: 9, len: 5.9, wid: 3.0, hp: 120, armor: { f: 100, s: 25, r: 20, t: 5 }, sight: 300, guns: ['m3_90', 'm2hb'], barrel: 4.0, turret: 1.4, model: 'tank', open: true },
   kto_t55: { f: 'KTO', kind: 'veh', name: 'Captured T-55A', icon: 'tank', cost: 560, cd: 70, desc: 'Seized from a federal barracks, crudely repainted. 100mm D-10T.', move: 'track', speed: 9.5, len: 6.2, wid: 3.3, hp: 160, armor: { f: 200, s: 80, r: 45, t: 20 }, sight: 300, guns: ['d10t', 'pkt'], barrel: 4.2, turret: 1.4, model: 'tank', camo: true },
+  // airborne squads arrive only by air (see AIR); Strela teams engage aircraft
+  fna_para: { f: 'FNA', kind: 'squad', name: 'Airborne Squad', icon: 'para', cost: 0, cd: 0, desc: 'Paratroopers landed by helicopter: M70AB2 folding-stock rifles, an M72 and two Zolja rockets. Steady under fire.', men: [S('Squad leader', 'm70'), S('Paratrooper', 'm70'), S('Paratrooper', 'm70', 'zolja'), S('Paratrooper', 'm70'), S('Paratrooper', 'm70', 'zolja'), S('Machine gunner', 'm72'), S('Paratrooper', 'm70')], morale: 1.3 },
+  kto_para: { f: 'KTO', kind: 'squad', name: 'Volunteer Paratroopers', icon: 'para', cost: 0, cd: 0, desc: 'Sport parachutists turned soldiers, dropped from an An-2 with rifles, an RPG-7 and an M53.', men: [S('Squad leader', 'm70'), S('Paratrooper', 'm70'), S('Paratrooper', 'm70', 'rpg7'), S('Paratrooper', 'm70'), S('Machine gunner', 'm53'), S('Paratrooper', 'm59')], morale: 1.25 },
+  fna_strela: { f: 'FNA', kind: 'squad', name: 'Strela-2M Team', icon: 'manpad', cost: 140, cd: 30, desc: 'Shoulder-fired heat-seeking missiles: three rounds for enemy aircraft within 1.5 km. Rifles for anything else.', men: [S('Missile gunner', 'm70'), S('Missile gunner', 'm70'), S('Rifleman', 'm70')], manpads: 3 },
+  kto_strela: { f: 'KTO', kind: 'squad', name: 'Strela-2M Team', icon: 'manpad', cost: 130, cd: 30, desc: 'A Strela-2M from a Territorial Defence store: three missiles for helicopters and jets within 1.5 km.', men: [S('Missile gunner', 'm70'), S('Missile gunner', 'm59'), S('Rifleman', 'm70')], manpads: 3 },
   crew: { f: '', kind: 'squad', name: 'Bailed-out Crew', icon: 'inf', cost: 0, men: [S('Crewman', 'm57'), S('Crewman', 'm57')] },
 };
 
 const ROSTER = {
-  FNA: ['fna_rifle', 'fna_mg', 'fna_at', 'fna_sniper', 'fna_mortar', 'fna_brdm', 'fna_m80', 'fna_t55', 'fna_m84'],
-  KTO: ['kto_militia', 'kto_assault', 'kto_mg', 'kto_at', 'kto_sniper', 'kto_mortar', 'kto_tech', 'kto_armtruck', 'kto_t34', 'kto_m36', 'kto_t55'],
+  FNA: ['fna_rifle', 'fna_mg', 'fna_at', 'fna_sniper', 'fna_mortar', 'fna_strela', 'fna_brdm', 'fna_m80', 'fna_t55', 'fna_m84'],
+  KTO: ['kto_militia', 'kto_assault', 'kto_mg', 'kto_at', 'kto_sniper', 'kto_mortar', 'kto_strela', 'kto_tech', 'kto_armtruck', 'kto_t34', 'kto_m36', 'kto_t55'],
 };
 const START_FORCE = {
   FNA: ['fna_rifle', 'fna_rifle', 'fna_mg', 'fna_brdm'],
@@ -100,5 +105,19 @@ const ARTY = {
     { id: 'kto_82', name: '82mm mortar battery', cost: 140, cd: 45, delay: 6, rounds: 8, spread: 30, interval: 0.7, he: { r: 11, dmg: 100, pen: 12 }, desc: '8 rounds of 82mm from a battery behind the lines.' },
     { id: 'kto_120', name: '120mm mortars', cost: 240, cd: 70, delay: 8, rounds: 8, spread: 40, interval: 0.7, he: { r: 15, dmg: 130, pen: 15 }, desc: '8 rounds of heavy mortar fire.' },
     { id: 'kto_rak', name: 'RAK-12 128mm MLRS', cost: 380, cd: 110, delay: 8, rounds: 12, spread: 70, interval: 0.2, he: { r: 16, dmg: 120, pen: 15 }, rocket: true, desc: '12-tube light rocket launcher on a trailer.' },
+  ],
+};
+
+// ---- air support: called to a spot on the map like a fire mission ----
+// lift: a helicopter lands a squad; drop: a plane drops paratroopers; gunship: loiters and hunts; strike: one bomb run
+const AIR = {
+  FNA: [
+    { id: 'fna_mi8', kind: 'lift', icon: 'heli', model: 'mi8', name: 'Mi-8 air assault', cost: 420, cd: 120, speed: 40, alt: 70, hp: 110, squad: 'fna_para', desc: 'A Mi-8T lands an airborne squad anywhere you choose. Slow and loud on the way in.' },
+    { id: 'fna_gama', kind: 'gunship', icon: 'heli', model: 'gazelle', name: 'SA-341 Gama gunship', cost: 380, cd: 110, speed: 48, alt: 60, hp: 95, loiter: 40, desc: 'A Gazelle with Malyutka missiles and 57mm rockets hunts targets around the spot for 40 s.' },
+    { id: 'fna_g4', kind: 'strike', icon: 'jet', model: 'jet', name: 'G-4 Super Galeb strike', cost: 460, cd: 150, speed: 150, alt: 110, hp: 90, bombs: 4, spacing: 22, he: { r: 22, dmg: 200, pen: 40 }, desc: 'A light attack jet lays four 250 kg bombs in a line across the spot. Fast and hard to hit.' },
+  ],
+  KTO: [
+    { id: 'kto_an2drop', kind: 'drop', icon: 'para', model: 'an2', name: 'An-2 paradrop', cost: 340, cd: 120, speed: 42, alt: 160, hp: 80, squad: 'kto_para', desc: 'The old crop-duster drops six volunteer paratroopers on the spot.' },
+    { id: 'kto_an2bomb', kind: 'strike', icon: 'plane', model: 'an2', name: 'An-2 bombing run', cost: 260, cd: 120, speed: 42, alt: 85, hp: 80, bombs: 6, spacing: 14, he: { r: 13, dmg: 130, pen: 12 }, desc: 'The crew rolls home-made bombs out of the cargo door. Slow and exposed to ground fire.' },
   ],
 };

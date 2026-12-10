@@ -85,11 +85,11 @@ class Post {
           float d0 = texture2D(tDepth, vUv).x; if (d0 >= 1.0) { gl_FragColor = vec4(1.0); return; }
           vec3 P = vpos(vUv); vec3 Px = vpos(vUv + vec2(px.x,0.0)), Py = vpos(vUv + vec2(0.0,px.y));
           vec3 N = normalize(cross(Px - P, Py - P));
-          float a0 = hash(vUv*913.0)*6.2831; vec3 rv = vec3(cos(a0), sin(a0), 0.0);
+          vec2 ip_ = mod(floor(gl_FragCoord.xy), 4.0); float ign_ = (ip_.x + ip_.y*4.0)/16.0; float a0 = ign_*6.2831; vec3 rv = vec3(cos(a0), sin(a0), 0.0);
           vec3 T = normalize(rv - N*dot(rv,N)); vec3 B = cross(N, T); mat3 TBN = mat3(T, B, N);
           float occ = 0.0; const int NS = ${q.aoSamples || 10};
           for (int i = 0; i < NS; i++) {
-            float fi = float(i); float r = (fi + hash(vUv*31.0 + fi))/float(NS);
+            float fi = float(i); float r = (fi + fract(ign_*7.0 + fi*0.618))/float(NS);
             float th = fi*2.39996 + a0; float z = sqrt(1.0 - r);
             vec3 s = vec3(cos(th)*sqrt(r), sin(th)*sqrt(r), z) * (0.25 + 0.75*r*r);
             vec3 sp = P + TBN*s*radius;
@@ -111,9 +111,9 @@ class Post {
         void main(){ vec3 c = texture2D(tCol, vUv).rgb*0.227; c += (texture2D(tCol, vUv+dir*1.384).rgb + texture2D(tCol, vUv-dir*1.384).rgb)*0.316; c += (texture2D(tCol, vUv+dir*3.230).rgb + texture2D(tCol, vUv-dir*3.230).rgb)*0.070; gl_FragColor = vec4(c,1.0); }`,
     });
     this.compMat = new THREE.ShaderMaterial({
-      uniforms: U({ tCol: null, tAO: this.rtAO.texture, tBloom: this.rtB1.texture, aoOn: q.ao ? 1 : 0, aoPx: new THREE.Vector2(), exposure: 1, time: 0, vig: 1, flash: 0 }),
+      uniforms: U({ tCol: null, tAO: this.rtAO.texture, tBloom: this.rtB1.texture, aoOn: q.ao ? 1 : 0, aoPx: new THREE.Vector2(), px: new THREE.Vector2(), sharp: 0.32, exposure: 1, time: 0, vig: 1, flash: 0 }),
       vertexShader: FSQ_VERT, depthTest: false, depthWrite: false,
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tCol, tAO, tBloom; uniform float aoOn, exposure, time, vig, flash; uniform vec2 aoPx;
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tCol, tAO, tBloom; uniform float aoOn, exposure, time, vig, flash, sharp; uniform vec2 aoPx, px;
         vec3 RRT(vec3 v){ vec3 a = v*(v+0.0245786)-0.000090537; vec3 b = v*(0.983729*v+0.4329510)+0.238081; return a/b; }
         vec3 aces(vec3 c){ const mat3 I = mat3(vec3(0.59719,0.07600,0.02840),vec3(0.35458,0.90834,0.13383),vec3(0.04823,0.01566,0.83777));
           const mat3 O = mat3(vec3(1.60475,-0.10208,-0.00327),vec3(-0.53108,1.10813,-0.07276),vec3(-0.07367,-0.00605,1.07602));
@@ -122,8 +122,9 @@ class Post {
         float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
         void main(){
           vec3 c = texture2D(tCol, vUv).rgb;
-          if (aoOn > 0.5) { float ao = texture2D(tAO, vUv).r*0.4 + (texture2D(tAO, vUv+vec2(aoPx.x,0.)).r + texture2D(tAO, vUv-vec2(aoPx.x,0.)).r + texture2D(tAO, vUv+vec2(0.,aoPx.y)).r + texture2D(tAO, vUv-vec2(0.,aoPx.y)).r)*0.15;
-            c *= mix(0.35, 1.0, ao); }
+          { vec3 nb_ = texture2D(tCol, vUv+vec2(px.x,0.)).rgb + texture2D(tCol, vUv-vec2(px.x,0.)).rgb + texture2D(tCol, vUv+vec2(0.,px.y)).rgb + texture2D(tCol, vUv-vec2(0.,px.y)).rgb; c = max(c + (c - nb_*0.25)*sharp, vec3(0.0)); }
+          if (aoOn > 0.5) { float ao = 0.0; for (int j = -2; j < 2; j++) for (int i = -2; i < 2; i++) ao += texture2D(tAO, vUv + (vec2(float(i), float(j)) + 0.5)*aoPx).r; ao /= 16.0;
+            c *= mix(0.5, 1.0, ao); }
           c += texture2D(tBloom, vUv).rgb*0.55;
           c *= exposure*(1.0 + flash);
           c = aces(c);
@@ -134,8 +135,7 @@ class Post {
           c = mix(vec3(dot(c, vec3(.299,.587,.114))), c, 0.92);
           c = c*c*(3.0-2.0*c)*0.22 + c*0.78;
           vec2 q = vUv - 0.5; c *= 1.0 - dot(q,q)*0.55*vig;
-          c += (hash(vUv*1000.0 + time) - 0.5)*0.018;
-          gl_FragColor = vec4(c, 1.0); }`,
+                    gl_FragColor = vec4(c, 1.0); }`,
     });
     this.fxaaMat = new THREE.ShaderMaterial({
       uniforms: U({ tCol: this.rtLDR.texture, px: new THREE.Vector2() }), vertexShader: FSQ_VERT, depthTest: false, depthWrite: false,
@@ -156,13 +156,14 @@ class Post {
     this.w = w; this.h = h; this.rt.setSize(w, h); this.rtLDR.setSize(w, h);
     const ah = this.q.aoHalf ? 2 : 1; this.rtAO.setSize(Math.ceil(w / ah), Math.ceil(h / ah));
     this.rtB1.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); this.rtB2.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
-    this.compMat.uniforms.aoPx.value.set(ah / w, ah / h); this.fxaaMat.uniforms.px.value.set(1 / w, 1 / h); this.aoMat.uniforms.px.value.set(ah / w, ah / h);
+    this.compMat.uniforms.aoPx.value.set(ah / w, ah / h); this.compMat.uniforms.px.value.set(1 / w, 1 / h); this.fxaaMat.uniforms.px.value.set(1 / w, 1 / h); this.aoMat.uniforms.px.value.set(ah / w, ah / h);
   }
   pass(mat, target) { this.quad.material = mat; this.gl.setRenderTarget(target); this.gl.render(this.sc, this.cam); }
   render(scene, camera, opts) {
     const gl = this.gl;
     gl.setRenderTarget(this.rt); gl.render(scene, camera);
-    if (this.q.ao) { const u = this.aoMat.uniforms; u.invProj.value.copy(camera.projectionMatrixInverse); u.proj.value.copy(camera.projectionMatrix); u.radius.value = opts.aoRadius; this.pass(this.aoMat, this.rtAO); }
+    this.compMat.uniforms.aoOn.value = this.q.ao && !this.aoOff ? 1 : 0;
+    if (this.q.ao && !this.aoOff) { const u = this.aoMat.uniforms; u.invProj.value.copy(camera.projectionMatrixInverse); u.proj.value.copy(camera.projectionMatrix); u.radius.value = opts.aoRadius; this.pass(this.aoMat, this.rtAO); }
     this.brightMat.uniforms.tCol.value = this.rt.texture; this.pass(this.brightMat, this.rtB1);
     const bw = this.rtB1.width, bh = this.rtB1.height;
     this.blurMat.uniforms.tCol.value = this.rtB1.texture; this.blurMat.uniforms.dir.value.set(1 / bw, 0); this.pass(this.blurMat, this.rtB2);
@@ -503,8 +504,25 @@ class SoldierCrowd {
     }
     this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.V = new THREE.Vector3(); this.S = new THREE.Vector3(); this.Y = new THREE.Vector3(0, 1, 0);
     this.K0 = [1, 0, 0, 0];
+    // x-ray: your own men drawn as a blue silhouette wherever a tree, wall or roof hides them.
+    // It is drawn after the world but before the soldiers, and only where something is already in front,
+    // so a man in plain view is never tinted.
+    for (const k in this.meshes) this.meshes[k].im.renderOrder = 2;
+    const bg = geos.body, xg = new THREE.BufferGeometry(), XN = 420; xg.index = bg.index;
+    for (const [a, at] of Object.entries(bg.attributes)) if (!at.isInstancedBufferAttribute) xg.setAttribute(a, at);
+    for (const [a, sz] of Object.entries({ aA: 4, aB: 4, aC: 4, aK: 4, aCol: 3, aHelm: 3 })) xg.setAttribute(a, new THREE.InstancedBufferAttribute(new Float32Array(XN * sz), sz).setUsage(THREE.DynamicDrawUsage));
+    const xm = new THREE.MeshBasicMaterial({ color: 0x7dbbff, opacity: 0.6, depthWrite: false, depthFunc: THREE.GreaterDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    soldierMaterial(xm, uTime, true); xm.customProgramCacheKey = () => 'soldier-x';
+    const xim = new THREE.InstancedMesh(xg, xm, XN); xim.count = 0; xim.frustumCulled = false; xim.renderOrder = 1; xim.visible = false;
+    scene.add(xim); this.xray = { im: xim, n: XN, c: 0, A: xg.attributes };
   }
-  begin() { for (const k in this.meshes) this.meshes[k].c = 0; }
+  pushX(x, h, y, face, sc, A, B, C, col, helm, K) {
+    const m = this.xray; if (!m || m.c >= m.n) return; const i = m.c++;
+    this.Q.setFromAxisAngle(this.Y, -face); this.V.set(x, h, y); this.S.set(sc, sc, sc);
+    m.im.setMatrixAt(i, this.M.compose(this.V, this.Q, this.S));
+    this.attrs(m, i, A, B, C, col, helm, K);
+  }
+  begin() { for (const k in this.meshes) this.meshes[k].c = 0; if (this.xray) this.xray.c = 0; }
   push(kind, x, h, y, face, sc, A, B, C, col, helm, K) {
     const m = this.meshes[kind]; if (!m || m.c >= m.n) return; const i = m.c++;
     this.Q.setFromAxisAngle(this.Y, -face); this.V.set(x, h, y); this.S.set(sc, sc, sc);
@@ -522,8 +540,8 @@ class SoldierCrowd {
     a.aHelm.array[i * 3] = helm.r; a.aHelm.array[i * 3 + 1] = helm.g; a.aHelm.array[i * 3 + 2] = helm.b;
   }
   end() {
-    for (const k in this.meshes) {
-      const m = this.meshes[k]; m.im.count = m.c; m.im.visible = m.c > 0; if (!m.c) continue;
+    const all = Object.values(this.meshes); if (this.xray) all.push(this.xray);
+    for (const m of all) { m.im.count = m.c; m.im.visible = m.c > 0; if (!m.c) continue;
       m.im.instanceMatrix.needsUpdate = true;
       for (const a of ['aA', 'aB', 'aC', 'aK', 'aCol', 'aHelm']) { const at = m.A[a]; at.needsUpdate = true; at.updateRange.offset = 0; at.updateRange.count = m.c * at.itemSize; }
       m.im.instanceMatrix.updateRange.offset = 0; m.im.instanceMatrix.updateRange.count = m.c * 16;

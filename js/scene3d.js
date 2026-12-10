@@ -296,6 +296,36 @@ Object.assign(Renderer.prototype, {
     if (this.post && this.post.dispose) this.post.dispose();
     this.gl.renderLists.dispose(); this.gl.dispose(); this.octx.clearRect(0, 0, this.ov.width, this.ov.height);
   },
+  // see your own men: thin the canopy over each friendly squad and vehicle, and lift the roof off any house they are in
+  updateSeeThrough(dt) {
+    const g = this.g, pt = g.playerTeam, U = this.fogU; if (!U || !U.uCuts) return;
+    U.uCutCam.value.copy(this.camera.position);
+    if (this.xrayOn === false || this.fpv) { U.uCutN.value = 0; return; }
+    this.stT = (this.stT || 0) - dt; if (this.stT > 0) return; this.stT = 0.12;
+    const pts = [], m = g.map, cx = this.cam.x, cy = this.cam.y;
+    for (const sq of g.squads) {
+      if (sq.team !== pt) continue; let n = 0, sx = 0, sy = 0;
+      for (const s of sq.soldiers) if (s.alive) { n++; sx += s.x; sy += s.y; }
+      if (!n) continue; sx /= n; sy /= n; let R = 0;
+      for (const s of sq.soldiers) if (s.alive) R = Math.max(R, Math.hypot(s.x - sx, s.y - sy));
+      pts.push({ x: sx, y: sy, r: clamp(R + 6, 8, 22), d: Math.hypot(sx - cx, sy - cy) });
+    }
+    for (const v of g.vehicles || []) if (v.alive && v.team === pt) pts.push({ x: v.x, y: v.y, r: 9, d: Math.hypot(v.x - cx, v.y - cy) });
+    pts.sort((a, b) => a.d - b.d);
+    const n = Math.min(8, pts.length); U.uCutN.value = n;
+    for (let i = 0; i < n; i++) { const p = pts[i]; U.uCuts.value[i].set(p.x, this.hAt(p.x, p.y), p.y, p.r); }
+    // roofs
+    const occ = new Set();
+    for (const sq of g.squads) if (sq.team === pt) for (const s of sq.soldiers) if (s.alive) { const i = m.idx(s.x, s.y); if (m.t[i] === T.BUILDING) occ.add(m.bid[i]); }
+    if (!this.roofOff) this.roofOff = new Set();
+    for (const id of this.roofOff) if (!occ.has(id)) { this.setRoof(id, true); this.roofOff.delete(id); }
+    for (const id of occ) if (!this.roofOff.has(id)) { this.setRoof(id, false); this.roofOff.add(id); }
+  },
+  setRoof(id, vis) {
+    const grp = this.bMeshes && this.bMeshes[id]; if (!grp || !grp.userData) return; const u = grp.userData;
+    if (u.roof) u.roof.visible = vis; if (u.chim) u.chim.visible = vis;
+  },
+  shadowDirty() { this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); },
   resize() {
     const d = Math.min(this.q.pr, window.devicePixelRatio || 1) * (this.rscale || 1); this.dpr = d;
     const W = this.cv.clientWidth, H = this.cv.clientHeight;
@@ -322,6 +352,7 @@ Object.assign(Renderer.prototype, {
     for (const sq of g.squads) for (const s of sq.soldiers) {
       if (!s.alive) continue;
       if (sq.team !== pt && !g.soldierVisible(s, pt)) continue;
+      if (this.fpv && (s.pm ? this.fpv.self === false : sq.team === pt && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 1.6)) continue; // his own eyes, or a mate standing in the lens
       let st = this.anim.get(s.id);
       if (!st) { st = { ph: Math.random() * 6, mv: 0, rn: 0, aim: 0, cr: 0, pr: 0, rc: 0, face: s.face, seed: Math.random(), sc: 0.94 + Math.random() * 0.12, col: new THREE.Color(s.col), helm: s.helmet ? new THREE.Color(s.helmet) : this.hairCol, lf: 0, ...kitDraw(s.kit) }; this.anim.set(s.id, st); }
       seenIds.add(s.id);
@@ -340,6 +371,7 @@ Object.assign(Renderer.prototype, {
       A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 : 0;
       const sc = SC * st.sc, wt = s.w.type;
       cw.push('body', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
+      if (sq.team === pt && this.xrayOn !== false && !(this.fpv && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 12)) cw.pushX(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       cw.push(st.gun, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (s.at && st.atk) cw.push(st.atk, s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (s.role === 'Squad leader') cw.push('radio', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
@@ -383,12 +415,20 @@ Object.assign(Renderer.prototype, {
       if (this.rsT <= 0 && this.autoRes !== false) {
         const prev = this.rscale;
         const tgt = this.fpsCap ? 1000 / this.fpsCap : 16.7;
-        if (this.ftAvg > Math.max(24, tgt * 1.3)) this.rscale = Math.max(this.q.minScale || 0.6, this.rscale - 0.1);
-        else if (this.ftAvg < Math.max(15, tgt * 1.05) && this.rscale < 1) this.rscale = Math.min(1, this.rscale + 0.05);
-        if (this.rscale !== prev) { this.resize(); this.rsT = 2.5; } else this.rsT = 1;
+        // when frames run long, shed the costly effects first and keep the picture sharp; only then lower resolution
+        const slow = this.ftAvg > Math.max(22, tgt * 1.25), fast = this.ftAvg < Math.max(14, tgt * 0.9);
+        if (slow && this.post && this.q.ao && !this.post.aoOff) { this.post.aoOff = true; this.rsT = 2.5; }
+        else if (slow && this.gl.shadowMap.type === THREE.PCFSoftShadowMap) { this.gl.shadowMap.type = THREE.PCFShadowMap; this.shadowDirty(); this.rsT = 2.5; }
+        else {
+          if (slow) this.rscale = Math.max(this.q.minScale || 0.75, this.rscale - 0.05);
+          else if (fast && this.rscale < 1) this.rscale = Math.min(1, this.rscale + 0.05);
+          else if (fast && this.post && this.post.aoOff && this.ftAvg < 11) this.post.aoOff = false;
+          if (this.rscale !== prev) { this.resize(); this.rsT = 2.5; } else this.rsT = 1;
+        }
       }
     }
     this.updateCamera(dt);
+    this.updateSeeThrough(dt);
     this.bakeDecals();
     this.texT -= dt; if (this.texDirty && this.texT <= 0) { this.terrTex.needsUpdate = true; this.texDirty = false; this.texT = 0.8; }
     if (this.grass) this.grass.update(this.cam, this.dist);
@@ -398,6 +438,7 @@ Object.assign(Renderer.prototype, {
     this.detectEvents();
     this.fxs.update(sdt);
     this.drawInfantry(sdt);
+    this.updateAir(sdt);
     // vehicles
     const live = new Set();
     for (const v of g.vehicles) {
