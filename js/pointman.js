@@ -44,7 +44,7 @@ class PointMan {
     const s0 = this.lastS; if (s0) { this.r.cam.x = s0.x; this.r.cam.y = s0.y; }
     this.r.pmCam = false; this.r.fpv = null; this.r.dist = this.cam0.dist; this.r.pitch = this.cam0.pitch;
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-    document.body.classList.remove('pmode', 'pmdead'); $('pm').hidden = true; $('pmx').style.display = 'none'; $('pmme').style.display = 'none'; $('pmvig').style.opacity = 0; $('pmreport').hidden = true; $('pmsay').classList.remove('on');
+    document.body.classList.remove('pmode', 'pmdead'); $('pm').hidden = true; $('pmveh').hidden = true; $('pmx').style.display = 'none'; $('pmme').style.display = 'none'; $('pmvig').style.opacity = 0; $('pmreport').hidden = true; $('pmsay').classList.remove('on');
     this.ui.pm = null;
   }
   // screen-space basis of the ground: which world direction is "up" and "right" on screen
@@ -62,6 +62,7 @@ class PointMan {
     if (k === '1') this.launcher = false;
     if (k === '=' || k === '+' || k === ']') this.scopeStep(1); if (k === '-' || k === '[') this.scopeStep(-1);
     if (k === 'z') { this.fp = !this.fp; this.ui.flashMsg(this.fp ? 'First-person view' : 'Over-the-shoulder view'); }
+    if (k === 'e' && this.nearVeh()) { this.getIn(); return; }
     if (k === 'q') this.lookA -= 0.35; if (k === 'e') this.lookA += 0.35;
     if (k === 'p') this.ui.togglePause();
     if (k === ' ' && e) e.preventDefault();
@@ -99,7 +100,13 @@ class PointMan {
     hold('pmfollow', () => this.ui.pm && this.ui.pm.toggleFollow());
     hold('pmzin', () => this.ui.pm && this.ui.pm.scopeStep(1)); hold('pmzout', () => this.ui.pm && this.ui.pm.scopeStep(-1));
     hold('pmexit', () => this.ui.pm && this.ui.pm.exit());
+    hold('pmveh', () => this.ui.pm && this.ui.pm.getIn && this.ui.pm.getIn());
   }
+  // one of our own vehicles close enough to climb into
+  nearVeh() { const s = this.s; if (!s || !s.alive || this.dead) return null; let best = null, bd = 1e9;
+    for (const v of this.g.vehicles) { if (!v.alive || v.team !== this.sq.team) continue; const d = dist(v.x, v.y, s.x, s.y) - (v.def.len || 6) * 0.5; if (d < 6 && d < bd) { bd = d; best = v; } }
+    return best; }
+  getIn() { const v = this.nearVeh(); if (!v) return; const s = this.s, ui = this.ui; this.exit(); ui.pm = new Controls(ui, { v, from: s }); }
   cycleStance() { const s = this.s; s.pose = s.pose === 'stand' ? 'crouch' : s.pose === 'crouch' ? 'prone' : 'stand'; $('pmcrouch').textContent = { stand: 'Crouch', crouch: 'Prone', prone: 'Stand' }[s.pose]; }
   toggleFollow() { this.sq.pmFollow = !this.sq.pmFollow; this.sq.slots = null; $('pmfollow').textContent = this.sq.pmFollow ? 'Hold' : 'Follow'; this.ui.flashMsg(this.sq.pmFollow ? 'Squad: on me!' : 'Squad: hold here'); }
   reload() { const s = this.s; if (s.reloadT > 0 || s.mag >= this.pw.mag) return; if (s.w.type !== 'mortar' && s.ammo <= 0) { if (s.mag <= 0) this.ui.flashMsg('Out of ammunition: get to a supply truck'); return; } s.reloadT = this.pw.rl * (s.fear > 60 ? 1.35 : 1); }
@@ -328,6 +335,7 @@ class PointMan {
     const d = dist(s.x, s.y, this.aim.x, this.aim.y);
     x.classList.add('solo'); x.classList.toggle('lnch', this.launcher); // no hit markers, no range colours: he finds out the way a soldier does
     this.hudT = (this.hudT || 0) - 1; if (this.hudT > 0 && !force) return; this.hudT = 6;
+    { const nv = this.nearVeh(), b = $('pmveh'); if (b.hidden === !!nv) b.hidden = !nv; if (nv && b.dataset.v !== nv.name) { b.dataset.v = nv.name; b.textContent = this.ui.touch ? 'Get in' : `E · get in the ${nv.name}`; } }
     // the ammunition count shows only when something changes (a reload, a magazine running low, a launcher), then fades
     const ak = `${s.mag <= 5 ? 'low' : s.mag}|${s.reloadT > 0}|${this.launcher}|${s.nades}|${s.atAmmo}`;
     if (ak !== this.ammoKey) { const first = this.ammoKey === undefined; this.ammoKey = ak; if (!first || force) { $('pmammo').classList.add('show'); clearTimeout(this.ammoT); this.ammoT = setTimeout(() => $('pmammo').classList.remove('show'), 2600); } }

@@ -478,6 +478,9 @@ h1 small.cyr::before{display:none}h1 small.cyr{-webkit-text-fill-color:#c9bf9f;t
 .pmme{position:absolute;left:0;top:0;width:0;height:0;border:7px solid transparent;border-top:10px solid var(--gold2);translate:-50% -100%;filter:drop-shadow(0 1px 2px #000);display:none}
 body.pmode #side,body.pmode #bottom,body.pmode #mini,body.pmode #sel,body.pmode #log,body.pmode #drawer,body.pmode [data-spd],body.pmode #spdcyc,body.pmode #tip{display:none!important}
 #pm{position:fixed;inset:0;z-index:4;pointer-events:none}
+#pmveh{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 22%);transform:translateX(-50%);pointer-events:auto;padding:12px 22px;border:1.5px solid rgba(255,236,190,.45);border-radius:6px;background:rgba(18,18,15,.62);color:#efe6cf;font:700 13px/1 "Barlow",sans-serif;letter-spacing:.08em;text-transform:uppercase;touch-action:none;-webkit-user-select:none;user-select:none}
+body.touch #pmveh{padding:16px 28px;font-size:15px}
+body.pmdead #pmveh,body.drive #pmveh{display:none!important}
 .pmv{position:absolute;inset:0;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse 60% 55% at 50% 50%,transparent 35%,rgba(10,8,6,.55) 70%,rgba(4,3,2,.96) 100%)}
 .pmv.hurt{background:radial-gradient(ellipse 60% 55% at 50% 50%,transparent 35%,rgba(60,6,4,.5) 70%,rgba(30,2,2,.95) 100%)}
 .pmhud{position:absolute;left:calc(env(safe-area-inset-left) + 16px);bottom:calc(env(safe-area-inset-bottom) + 16px);display:grid;gap:5px;max-width:min(560px,60vw);text-shadow:0 1px 3px #000}
@@ -902,6 +905,7 @@ body.pmdead #pausedtag,body.pmdead .pmsay,body.pmdead .pmbtns,body.pmdead .pmhud
   <div class="pmsay" id="pmsay"></div>
   <div class="pmreport" id="pmreport" hidden></div>
   <div class="pmbtns"><button id="pmfire">Fire</button><button id="pmads">Aim</button><button id="pmcrouch">Crouch</button><button id="pmnade">Grenade</button><button id="pmfollow">Hold</button><button id="pmexit">Command</button></div>
+  <button id="pmveh" hidden>Get in</button>
 </div>
 <div id="pausem" hidden>
   <div class="sbox glass">

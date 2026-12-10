@@ -245,7 +245,9 @@ class UI {
     if (this.artyMode || this.callUnit || this.callAir) { this.placeCall(); return; }
     const own = this.unitAt(this.mouse.x, this.mouse.y, this.me);
     if (this.order) { this.command(false); return; }
-    const man = this.soldierAt(this.mouse.x, this.mouse.y);
+    const hull = this.vehAt(this.mouse.x, this.mouse.y);
+    if (hull && !this.sel.size) { this.sel.clear(); this.sel.add(hull); this.lastTapU = hull; this.lastTapT = performance.now(); this.refreshSel(); return; }
+    const man = hull ? null : this.soldierAt(this.mouse.x, this.mouse.y);
     if (man && (man.squad.team === this.me || !man.alive || !this.sel.size)) { if (man.alive && man.squad.team === this.me) { this.sel.clear(); this.sel.add(man.squad); this.refreshSel(); } this.openDossier(man); return; }
     // tapping a squad that is already selected opens the card of the man nearest your finger
     if (own && own.soldiers && this.sel.size === 1 && this.sel.has(own) && !(this.lastTapU === own && performance.now() - this.lastTapT < 350) && performance.now() - (this.lastTapT || 0) > 450) {
@@ -377,6 +379,13 @@ class UI {
   cmd(c) { return !!(this.drv && this.drv.queue(c)); }
   doStop() { this.cmd({ k: 'stop', u: this.selIds() }); }
   toggleHold() { const any = [...this.sel].some(u => !u.holdFire); this.cmd({ k: 'hold', u: this.selIds(), on: any }); this.flashMsg(any ? 'Hold fire' : 'Fire at will'); }
+  // one of our vehicles whose hull is right under the finger or cursor: it wins over the men standing round it
+  vehAt(sx, sy) {
+    const g = this.game; if (!g) return null; let best = null, bd = 0;
+    for (const u of g.vehicles) { if (!u.alive || u.team !== this.me) continue; const c = this.r.w2s(u.x, u.y, 1.2); if (c[2] >= 1) continue;
+      const d = Math.hypot(c[0] - sx, c[1] - sy) - u.def.len * 0.75 * Math.min(3, 420 / this.r.dist) - (this.touch ? 10 : 0); if (d < bd) { bd = d; best = u; } }
+    return best;
+  }
   unitAt(sx, sy, team) {
     const g = this.game; let best = null, bd = this.touch ? 26 : 12;
     for (const u of g.units) {
@@ -404,7 +413,7 @@ class UI {
     return best;
   }
   clickSelect(add) {
-    const man = this.soldierAt(this.mouse.x, this.mouse.y);
+    const man = this.vehAt(this.mouse.x, this.mouse.y) ? null : this.soldierAt(this.mouse.x, this.mouse.y);
     if (man) { if (man.alive && man.squad.team === this.me) { if (!add) this.sel.clear(); this.sel.add(man.squad); } this.openDossier(man); this.refreshSel(); return; }
     const u = this.unitAt(this.mouse.x, this.mouse.y, this.me);
     if (!add) this.sel.clear();
@@ -546,6 +555,7 @@ class UI {
   }
   refreshSel() {
     for (const u of [...this.sel]) if (!u.alive) this.sel.delete(u);
+    { const pb = $('pointbtn'), drv = [...this.sel].some(u => u.kind === 'veh') && ![...this.sel].some(u => u.soldiers), t = pb && pb.lastChild; if (t && t.nodeType === 3 && t.textContent !== (drv ? 'Drive' : 'Point')) t.textContent = drv ? 'Drive' : 'Point'; }
     const units = [...this.sel];
     const el = $('sel');
     $('hud').classList.toggle('nosel', !units.length); $('orders').classList.toggle('eng', units.some(u => u.eng));

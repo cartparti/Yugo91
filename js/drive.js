@@ -9,7 +9,7 @@ class Controls {
     this.cam0 = { dist: this.r.dist, pitch: this.r.pitch };
     this.move = { x: 0, y: 0 }; this.keys = {}; this.firing = false; this.ads = false; this.wsel = 0; this.zoomK = 1;
     this.touchAim = null; this.touchMove = null; this.aim = { x: 0, y: 0 }; this.lastFire = -9; this.deadT = 0;
-    this.v = o.v || null; this.c = o.c || null; this.air = !!this.c;
+    this.v = o.v || null; this.c = o.c || null; this.air = !!this.c; this.from = o.from || null;
     const hd = this.air ? this.c.hd : this.v.tr; this.lookA = hd; this.lookP = this.air ? 0.3 : 0.1;
     document.body.classList.add('pmode', 'drive'); document.body.classList.toggle('flying', this.air); $('pm').hidden = false;
     ui.closeDossier && ui.closeDossier(); ui.sel.clear(); ui.order = null; ui.artyMode = null; ui.follow = null;
@@ -30,7 +30,7 @@ class Controls {
       $('pmcrouch').textContent = 'Weapon'; $('pmnade').hidden = true;
       this.ui.flashMsg(`You command the ${v.name}. WASD to drive, look to lay the gun, click to fire${this.g2 >= 0 ? ', Space for the machine gun' : ''}.`);
     }
-    $('pmfollow').hidden = true; $('pmads').textContent = this.air ? 'View' : 'Sight';
+    $('pmfollow').hidden = true; $('pmads').textContent = this.air ? 'View' : 'Sight'; if (this.from) $('pmexit').textContent = 'Get out';
     this.updateHud(true);
   }
   get s() { return null; }
@@ -40,14 +40,16 @@ class Controls {
     this.r.pmCam = false; this.r.fpv = null; this.r.dist = this.cam0.dist; this.r.pitch = this.cam0.pitch; this.scopedNow = false;
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     document.body.classList.remove('pmode', 'drive', 'flying'); $('pm').hidden = true; $('pmx').style.display = 'none'; $('pmme').style.display = 'none'; $('pmvig').style.opacity = 0;
-    $('pmfollow').hidden = false; $('pmads').textContent = 'Aim'; $('pmcrouch').textContent = 'Crouch';
+    $('pmfollow').hidden = false; $('pmads').textContent = 'Aim'; $('pmexit').textContent = 'Command'; $('pmcrouch').textContent = 'Crouch';
     const sco = $('pmscope'); sco.style.opacity = 0; sco.classList.remove('on');
     this.ui.pm = null;
+    // climbed in on foot: climb out again as the same man, next to the vehicle
+    const s = this.from; if (s && s.alive && this.v && this.g && !this.g.over) { if (this.v.alive) { const a = this.v.hd + Math.PI / 2, o = (this.v.def.wid || 3) * 0.5 + 1.2, nx = this.v.x + Math.cos(a) * o, ny = this.v.y + Math.sin(a) * o; if (this.g.map.passable(nx, ny, 'foot')) { s.x = nx; s.y = ny; s.tx = nx; s.ty = ny; } } this.ui.takePoint(s); }
   }
   // ---------- input (the same calls Point Man answers) ----------
   key(k, down, e) {
     this.keys[k] = down; if (!down) return;
-    if (k === 'v' || k === 'escape') { this.exit(); return; }
+    if (k === 'v' || k === 'escape' || (k === 'e' && this.from)) { this.exit(); return; }
     if (k === 'g') this.grenade();
     if (k === 'c' || k === 'tab') { if (e && e.preventDefault) e.preventDefault(); this.cycleStance(); }
     if (k === '=' || k === '+' || k === ']') this.scopeStep(1); if (k === '-' || k === '[') this.scopeStep(-1);
@@ -148,7 +150,7 @@ class Controls {
       const v = this.v, gs = v.guns.map((gg, i) => `${i === 0 ? '<b>' : '<span>'}${esc(gg.w.name)}${i === 0 ? '</b>' : '</span>'} ${gg.cd > 0.3 && gg.w.type === 'cannon' ? 'loading…' : gg.ammo}`).join(' · ');
       $('pmammo').innerHTML = gs; $('pmnerve').style.width = clamp(v.hp / v.def.hp * 100, 2, 100) + '%';
       $('pmnerve').parentElement.dataset.l = `Hull ${Math.round(v.hp / v.def.hp * 100)}% · ${Math.round(Math.abs(v.speed) * 3.6)} km/h${v.immobile ? ' · IMMOBILISED' : ''}${v.gunDmg ? ' · GUN DAMAGED' : ''}`;
-      $('pmhint').textContent = this.ui.touch ? 'Left stick drive · drag to look and lay the gun · Fire · Sight to zoom' : `WASD drive · mouse lay the gun · LMB fire ${v.guns[0].w.name.split(' ').slice(-2).join(' ')}${this.g2 >= 0 ? ' · Space ' + v.guns[this.g2].w.name.split(' ').slice(-2).join(' ') : ''} · RMB gunner's sight (wheel zoom) · C switch weapon · V leave`;
+      $('pmhint').textContent = this.ui.touch ? 'Left stick drive · drag to look and lay the gun · Fire · Sight to zoom' : `WASD drive · mouse lay the gun · LMB fire ${v.guns[0].w.name.split(' ').slice(-2).join(' ')}${this.g2 >= 0 ? ' · Space ' + v.guns[this.g2].w.name.split(' ').slice(-2).join(' ') : ''} · RMB gunner's sight (wheel zoom) · C switch weapon · ${this.from ? 'E or V get out' : 'V leave'}`;
     } else {
       const c = this.c, d = c.def, a = c.ammo || {};
       $('pmammo').innerHTML = `<b>${esc(d.name)}</b> ${d.kind === 'gunship' ? `rockets ${a.rockets} · Malyutka ${a.atgm}` : d.kind === 'strike' ? `bombs ${d.bombs - c.dropped}` : c.dropped ? 'empty' : 'squad aboard'} · fuel ${Math.max(0, Math.round(c.fuel))} s`;
