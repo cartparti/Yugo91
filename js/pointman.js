@@ -58,6 +58,7 @@ class PointMan {
     if (k === 'r') this.reload();
     if (k === '2' && this.s.at && this.s.atAmmo > 0) { this.launcher = !this.launcher; this.ui.flashMsg(this.launcher ? this.s.at.name + ' ready' : this.s.w.name); }
     if (k === '1') this.launcher = false;
+    if (k === '=' || k === '+' || k === ']') this.scopeStep(1); if (k === '-' || k === '[') this.scopeStep(-1);
     if (k === 'z') { this.fp = !this.fp; this.ui.flashMsg(this.fp ? 'First-person view' : 'Over-the-shoulder view'); }
     if (k === 'q') this.lookA -= 0.35; if (k === 'e') this.lookA += 0.35;
     if (k === 'p') this.ui.togglePause();
@@ -69,9 +70,11 @@ class PointMan {
     if (e.button === 0) this.firing = true; if (e.button === 2) this.ads = true;
   }
   // turn the head: dx,dy in screen pixels
-  look(dx, dy, k = 1) { const z = this.ads ? 0.45 : 1; this.lookA += dx * 0.0026 * k * z; this.lookP = clamp(this.lookP + dy * 0.0022 * k * z, -0.45, 0.75); }
+  look(dx, dy, k = 1) { const z = this.ads ? (this.scopedNow ? 1.6 / (this.scopeMag || 4) : 0.45) : 1; this.lookA += dx * 0.0026 * k * z; this.lookP = clamp(this.lookP + dy * 0.0022 * k * z, -0.45, 0.75); }
   mouseUp(e) { if (e.button === 0) this.firing = false; if (e.button === 2) this.ads = false; }
-  wheel(d) { this.zoomK = clamp((this.zoomK || 1) * (d > 0 ? 1.12 : 1 / 1.12), 0.7, 1.8); }
+  wheel(d) { if (this.scopedNow) return this.scopeStep(d > 0 ? -1 : 1); this.zoomK = clamp((this.zoomK || 1) * (d > 0 ? 1.12 : 1 / 1.12), 0.7, 1.8); }
+  // telescopic sight: from about 4x up to 24x, in steps
+  scopeStep(n) { const L = [4, 6, 8, 10, 12, 16, 20, 24]; let i = L.indexOf(this.scopeMag || 4); if (i < 0) i = 0; i = clamp(i + n, 0, L.length - 1); this.scopeMag = L[i]; const el = $('pmmag'); if (el) el.textContent = this.scopeMag + '×'; }
   touchStart(t, x, y) {
     const W = innerWidth;
     if (x < W * 0.42 && !this.touchMove) { this.touchMove = { id: t.identifier, x0: x, y0: y }; const st = $('pmstick'); st.style.left = x + 'px'; st.style.top = y + 'px'; st.classList.add('on'); }
@@ -92,6 +95,7 @@ class PointMan {
     hold('pmcrouch', () => this.ui.pm && this.ui.pm.cycleStance());
     hold('pmnade', () => this.ui.pm && this.ui.pm.grenade());
     hold('pmfollow', () => this.ui.pm && this.ui.pm.toggleFollow());
+    hold('pmzin', () => this.ui.pm && this.ui.pm.scopeStep(1)); hold('pmzout', () => this.ui.pm && this.ui.pm.scopeStep(-1));
     hold('pmexit', () => this.ui.pm && this.ui.pm.exit());
   }
   cycleStance() { const s = this.s; s.pose = s.pose === 'stand' ? 'crouch' : s.pose === 'crouch' ? 'prone' : 'stand'; $('pmcrouch').textContent = { stand: 'Crouch', crouch: 'Prone', prone: 'Stand' }[s.pose]; }
@@ -138,7 +142,8 @@ class PointMan {
     if (bid >= 0) { const fr = r.floors && r.floors.get(bid); if (fr && fr.ch) ez = Math.min(ez, fr.ch - 0.25); }
     const bob = s.moving ? Math.sin(this.swayT * (sprint ? 13 : 8.5)) * (sprint ? 0.07 : 0.035) : 0;
     const scoped = ads && (s.wk === 'm76' || s.wk === 'm48');
-    let fov = (ads ? (scoped ? 16 : 40) : 62) / (this.zoomK || 1) * (1 - clamp(f / 400, 0, 0.12));
+    this.scopedNow = scoped; const mag = this.scopeMag || 4;
+    let fov = (ads ? (scoped ? 64 / mag : 40) : 62) / (scoped ? 1 : this.zoomK || 1) * (1 - clamp(f / 400, 0, 0.12));
     const asp = r.cv.clientWidth / Math.max(1, r.cv.clientHeight);
     if (asp < 1.2) { const hf = fov * Math.PI / 180 * 1.25; fov = Math.min(95, 2 * Math.atan(Math.tan(hf / 2) / asp) * 180 / Math.PI); } // portrait: keep a useful width
     r.fpv = { x: ex, y: ey, z: ez + bob, dx: dirX, dy: dirY, dz: dirZ, fov, cx: s.x + fwx * 40, cy: s.y + fwy * 40, self: !eyes, bid };
@@ -187,6 +192,8 @@ class PointMan {
   }
   shoot(a, aimD) {
     const s = this.s, g = this.g, w = s.w, pw = this.pw, map = g.map;
+    // on a touch screen the thumb can't hold a man-sized mark at 200 m: pull gently toward a spotted enemy near the crosshair
+    if (this.ui.touch) { let bd = 0.04, ba = 0; for (const sq of g.squads) { if (sq.team === s.squad.team) continue; for (const o of sq.soldiers) { if (!o.alive || !g.seenS(o, s.squad.team)) continue; const dd = dist(o.x, o.y, s.x, s.y); if (dd > w.range * 1.2 || dd < 2) continue; const da = angDiff(a, Math.atan2(o.y - s.y, o.x - s.x)); if (Math.abs(da) < bd * Math.max(1, 60 / dd)) { bd = Math.abs(da) / Math.max(1, 60 / dd); ba = da; } } } a += ba * 0.75; }
     const ang = a + gauss() * this.spread, dx = Math.cos(ang), dy = Math.sin(ang), range = w.range * 1.25;
     let best = null, bt = 1e9, bveh = null;
     for (const sq of g.squads) { if (sq.team === s.squad.team || dist(sq.x, sq.y, s.x, s.y) > range + 30) continue;

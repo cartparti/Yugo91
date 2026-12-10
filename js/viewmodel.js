@@ -115,7 +115,7 @@ Object.assign(Renderer.prototype, {
   vmFrame(dt, ui) {
     const pm = ui && ui.pm, s = pm && pm.s, f = this.fpv;
     const sco = document.getElementById('pmscope');
-    if (!pm || !s || !s.alive || !f || f.self !== false || pm.launcher) { if (sco && sco.style.opacity !== '0') { sco.style.opacity = 0; const x = document.getElementById('pmx'); if (x) x.style.opacity = 1; } return null; }
+    if (!pm || !s || !s.alive || !f || f.self !== false || pm.launcher) { if (sco && sco.style.opacity !== '0') { sco.style.opacity = 0; sco.classList.remove('on'); const x = document.getElementById('pmx'); if (x) x.style.opacity = 1; } return null; }
     const vm = this.vm || this.vmBuild(), cam = vm.cam, main = this.camera, V = THREE.Vector3;
     cam.aspect = main.aspect;
     cam.position.copy(main.position); cam.quaternion.copy(main.quaternion); cam.updateMatrixWorld();
@@ -142,7 +142,9 @@ Object.assign(Renderer.prototype, {
     const _u = 0, mv = s.moving ? 1 : 0, ph = pm.swayT * (s.run ? 13 : 8.5);
     // where the gun sits: hip (low right), aimed (sights on the eye line), sprinting (lowered across the chest)
     const scopeY = gun.P.scopeY || 0, eyeY = pm.ads && gun.scoped ? -scopeY : 0, back = gun.pistol ? -0.42 : -0.38;
-    const hip = { x: gun.pistol ? 0.11 : 0.12, y: gun.pistol ? -0.12 : -0.1, z: back - 0.1, yaw: 0.05, pit: 0.03, rol: -0.07 };
+    // a phone held upright: carry the rifle lower and further off so it doesn't wall off the bottom of the screen
+    const por = main.aspect < 1;
+    const hip = por ? { x: gun.pistol ? 0.09 : 0.1, y: gun.pistol ? -0.17 : -0.16, z: back - 0.3, yaw: 0.04, pit: 0.05, rol: -0.05 } : { x: gun.pistol ? 0.11 : 0.12, y: gun.pistol ? -0.12 : -0.1, z: back - 0.1, yaw: 0.05, pit: 0.03, rol: -0.07 };
     const aim = { x: 0, y: eyeY, z: back, yaw: 0, pit: 0, rol: 0 };
     const run = { x: 0.1, y: -0.24, z: back + 0.02, yaw: 0.75, pit: -0.42, rol: -0.35 };
     const L = (k) => lerp(lerp(hip[k], aim[k], ads), run[k], spr);
@@ -178,7 +180,7 @@ Object.assign(Renderer.prototype, {
     if (vm.flash.visible) { vm.flash.position.copy(toCam([0, -0.034, gun.P.muzzle - 0.05])); vm.flash.quaternion.copy(root.quaternion); vm.flash.rotateZ(Math.random() * 3); vm.flash.scale.setScalar(0.8 + Math.random() * 0.6); }
     // through a telescopic sight the view is the reticle, not the rifle
     const scopedNow = gun.scoped && pm.ads && ads > 0.92;
-    vm.root.visible = !scopedNow; if (sco) sco.style.opacity = scopedNow ? 1 : 0;
+    vm.root.visible = !scopedNow; if (sco) { sco.style.opacity = scopedNow ? 1 : 0; sco.classList.toggle('on', !!scopedNow); }
     const x = document.getElementById('pmx'); if (x) x.style.opacity = (ads > 0.6 && !gun.scoped) || scopedNow ? 0 : 1;
     return { scene: vm.sc, camera: cam };
   },

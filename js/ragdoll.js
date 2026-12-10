@@ -178,6 +178,7 @@ Object.assign(Renderer.prototype, {
     if (m & 1) { hid |= 1 << 4; rd.detach([5]); } if (m & 2) { hid |= (1 << 3) | (1 << 4); rd.detach([4, 5]); }
     if (m & 4) { hid |= 1 << 6; rd.detach([8]); } if (m & 8) { hid |= (1 << 5) | (1 << 6); rd.detach([7, 8]); }
     if (m & 16) { hid |= 1 << 2; rd.detach([2]); }
+    if (m & 32) { hid |= (1 << 9) | (1 << 10); rd.detach([13, 14]); } if (m & 64) { hid |= (1 << 7) | (1 << 8); rd.detach([10, 11]); }
     rd.hidden = hid; rd.wr = st.wr || 0; rd.wrT = st.wrT || 0;
     st.rag = rd; st.rx0 = x; st.ry0 = y;
     if (this.g.time - b.t > 2) rd.settle(900); else rd.frames();
@@ -207,7 +208,7 @@ Object.assign(Renderer.prototype, {
     else if (!st.pooled && this.goreLevel() !== 'off') this.ragSettled(b, st);
     if (!rd.sleep && this.g.time - b.t > 1.2 && !st.pooledEarly && this.goreLevel() !== 'off') { st.pooledEarly = true; }
     const cw = this.crowd, A = this.tA, B = this.tB, C = this.tC, age = this.g.time - b.t;
-    A.fill(0); B.fill(0); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = st.blood * Math.min(1, 0.4 + age / 8);
+    A.fill(0); B.fill(0); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = st.blood * Math.min(1, 0.4 + age / 8) + (this.goreLevel() !== 'off' ? (SITE_CODE[b.site] || 0) * 128 : 0);
     const M = rd.cache, E = this.ragE || (this.ragE = new Float32Array(16));
     for (let k = 0; k < 11; k++) { if (rd.hidden & (1 << k)) continue; E.set(M.subarray(k * 16, k * 16 + 16)); cw.pushM('rag' + k, E, A, B, C, st.col, st.helm, st.K); }
     E.set(M.subarray(16, 32)); // torso frame carries what is strapped to his back

@@ -325,24 +325,39 @@ Object.assign(Renderer.prototype, {
     // roofs: a house with your men inside opens up to show them at the windows
     const occ = new Set();
     for (const sq of g.squads) if (sq.team === pt) for (const s of sq.soldiers) if (s.alive) { const i = m.idx(s.x, s.y); if (m.t[i] !== T.BUILDING) continue; const b = m.buildings[m.bid[i]], W = m.wallsOf(b); if (s.x > W.x0 - 0.4 && s.x < W.x1 + 0.4 && s.y > W.y0 - 0.4 && s.y < W.y1 + 0.4) occ.add(b.id); }
+    // Point Man: the nearest houses with anyone in them, friend or enemy, show their rooms through real window
+    // openings with the roof on, so a man firing from a window can be seen, and shot, through it
+    const win = this.winSet || (this.winSet = new Set()); win.clear();
+    if (this.fpv) {
+      const f = this.fpv, cand = [];
+      for (const sq of g.squads) for (const s of sq.soldiers) { if (!s.alive) continue; const dd = Math.hypot(s.x - f.x, s.y - f.y); if (dd > 260) continue; const i = m.idx(s.x, s.y); if (m.t[i] !== T.BUILDING) continue; const id = m.bid[i]; if (id === f.bid || win.has(id)) continue; win.add(id); cand.push([dd, id]); }
+      cand.sort((a, b) => a[0] - b[0]); win.clear(); for (const [dd, id] of cand.slice(0, this.coarse ? 3 : 6)) { if (this.coarse && dd > 160) continue; win.add(id); occ.add(id); }
+      if (f.bid >= 0) occ.add(f.bid);
+    }
     if (!this.roofOff) this.roofOff = new Set();
     for (const id of this.roofOff) if (!occ.has(id)) { this.setRoof(id, true); this.roofOff.delete(id); }
     for (const id of occ) if (!this.roofOff.has(id)) { this.setRoof(id, false); this.roofOff.add(id); }
-    for (const id of this.roofOff) { const u = this.bMeshes[id] && this.bMeshes[id].userData; if (u && u.mode !== !!(this.fpv && this.fpv.bid === id)) this.setRoof(id, false); }
+    for (const id of this.roofOff) { const u = this.bMeshes[id] && this.bMeshes[id].userData; if (u && (u.mode !== this.fullMode(id) || u.winMode !== win.has(id))) this.setRoof(id, false); }
   },
+  fullMode(id) { return !!(this.fpv && (this.fpv.bid === id || (this.winSet && this.winSet.has(id)))); },
   setRoof(id, vis) {
     const grp = this.bMeshes && this.bMeshes[id]; if (!grp || !grp.userData) return; const u = grp.userData, b = this.m.buildings[id];
     if (!vis && b && !b.dead && u.gy !== undefined) { // cutaway: floor, low walls, the doorway, a room or two
       // playing Point Man inside it, the house closes around him instead: full walls, windows, a ceiling
-      const full = !!(this.fpv && this.fpv.bid === id); u.mode = full;
+      const full = this.fullMode(id), wm = full && !!this.winSet && this.winSet.has(id) && !(this.fpv && this.fpv.bid === id); u.mode = full; u.winMode = wm;
       if (!u.inside) u.inside = this.makeInterior(b, u, grp);
       if (full && !u.insideFull) u.insideFull = this.makeInterior(b, u, grp, true);
       const show = full ? u.insideFull : u.inside;
       if (!u.hidden) { u.hidden = []; for (const ch of grp.children) if (ch !== u.inside && ch !== u.insideFull && ch.visible) { ch.visible = false; u.hidden.push(ch); } }
-      u.inside.visible = !full; if (u.insideFull) u.insideFull.visible = full; (this.floors || (this.floors = new Map())).set(id, u.floorRect); return;
+      u.inside.visible = !full; if (u.insideFull) u.insideFull.visible = full; (this.floors || (this.floors = new Map())).set(id, u.floorRect);
+      // seen from outside: keep the roof, and close the wall from the ceiling up to the eaves
+      for (const ch of u.hidden) if (ch !== u.body) ch.visible = wm;
+      if (wm && !u.upper) { const top = u.gy + u.wallH, ch = u.floorRect.ch || u.gy + 2.8, hh = top - ch; if (hh > 0.05) { const mm = Array.isArray(u.roof.material) ? u.roof.material[1] : u.body.material; u.upper = new THREE.Mesh(new THREE.BoxGeometry(u.w, hh, u.d), mm); u.upper.position.set(u.x0 + u.w / 2, ch + hh / 2, u.z0 + u.d / 2); u.upper.castShadow = true; grp.add(u.upper); } }
+      if (u.upper) u.upper.visible = wm;
+      return;
     }
     if (u.hidden) { for (const ch of u.hidden) ch.visible = true; u.hidden = null; }
-    if (u.inside) u.inside.visible = false; if (u.insideFull) u.insideFull.visible = false; if (this.floors) this.floors.delete(id);
+    if (u.inside) u.inside.visible = false; if (u.insideFull) u.insideFull.visible = false; if (u.upper) u.upper.visible = false; if (this.floors) this.floors.delete(id); u.mode = undefined; u.winMode = undefined;
     if (u.roof) u.roof.visible = vis; if (u.chim) u.chim.visible = vis;
   },
   // ground height for a man: the floorboards when he is inside an opened-up house
@@ -354,7 +369,7 @@ Object.assign(Renderer.prototype, {
     if (full) return this.makeInteriorFull(b, u, grp);
     const m = this.g.map, W = m.wallsOf(b), dr = m.doorOf(b), g = new THREE.Group(), H = 1.05, TW = 0.28;
     const cx = (W.x0 + W.x1) / 2, cz = (W.y0 + W.y1) / 2, w = W.x1 - W.x0, d = W.y1 - W.y0;
-    let top = -1e9; for (const [x, z] of [[W.x0, W.y0], [W.x1, W.y0], [W.x0, W.y1], [W.x1, W.y1], [cx, cz]]) top = Math.max(top, this.hAt(x, z));
+    let top = -1e9; for (const [x, z] of [[W.x0, W.y0], [W.x1, W.y0], [W.x0, W.y1], [W.x1, W.y1], [cx, cz]]) top = Math.max(top, this.hAt(x, z)); top = Math.max(top, u.gy);
     const fy = top + 0.06, low = u.gy - 0.6; u.floorRect = { x0: W.x0, y0: W.y0, x1: W.x1, y1: W.y1, fy };
     const base = { cream: '#d9cfb3', white: '#e2ded2', yellow: '#d8c48f', pink: '#d4b2a0', brick: '#a6553a', wood: '#6b5641', church: '#ebe6da' }[u.kind] || '#d9cfb3';
     const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 });
@@ -386,10 +401,24 @@ Object.assign(Renderer.prototype, {
     } else {
       for (let k = 0; k < 4; k++) box(1.1, 0.55, 0.55, W.x0 + 1 + (k % 2) * 1.2, fy + 0.28 + Math.floor(k / 2) * 0.55, W.y1 - 1, mat('#b59a52'));
     }
-    g.visible = false; grp.add(g); return g;
+    const gm = this.mergeGroup(g); gm.visible = false; grp.add(gm); return gm;
   },
   // the house as the man inside it sees it: plastered walls to the ceiling, window openings where the riflemen stand,
   // the doorway, beams overhead, and what the family left behind
+  // fold a room's hundred little boxes into one mesh per material: a handful of draw calls instead of hundreds
+  mergeGroup(g) {
+    g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), M = new THREE.Matrix4(), by = new Map(), keep = [];
+    g.traverse(o => { if (!o.isMesh || Array.isArray(o.material) || o.isInstancedMesh) { if (o !== g && !o.isGroup && !o.isMesh) keep.push(o); return; } const k = o.material.uuid; if (!by.has(k)) by.set(k, { mat: o.material, list: [], cast: false }); const e = by.get(k); e.list.push(o); e.cast = e.cast || o.castShadow; });
+    const out = new THREE.Group(); out.position.copy(g.position); out.rotation.copy(g.rotation); out.scale.copy(g.scale);
+    for (const { mat, list, cast } of by.values()) {
+      let n = 0; const geos = list.map(o => { M.multiplyMatrices(inv, o.matrixWorld); const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(M); n += q.attributes.position.count; return q; });
+      const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2); let i = 0;
+      for (const q of geos) { const c = q.attributes.position.count; P.set(q.attributes.position.array, i * 3); if (q.attributes.normal) N.set(q.attributes.normal.array, i * 3); if (q.attributes.uv) U.set(q.attributes.uv.array, i * 2); i += c; q.dispose(); }
+      const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(N, 3)); mg.setAttribute('uv', new THREE.BufferAttribute(U, 2)); mg.computeBoundingSphere();
+      const mesh = new THREE.Mesh(mg, mat); mesh.castShadow = cast; mesh.receiveShadow = true; out.add(mesh);
+    }
+    return out;
+  },
   makeInteriorFull(b, u, grp) {
     const m = this.g.map, W = m.wallsOf(b), dr = m.doorOf(b), g = new THREE.Group(), TW = 0.3;
     const cx = (W.x0 + W.x1) / 2, cz = (W.y0 + W.y1) / 2, w = W.x1 - W.x0, d = W.y1 - W.y0, fr = u.floorRect, fy = fr.fy, low = u.gy - 0.6;
@@ -448,11 +477,14 @@ Object.assign(Renderer.prototype, {
       for (let k = 0; k < 6; k++) box(1.1, 0.55, 0.55, W.x0 + 1 + (k % 2) * 1.2, fy + 0.28 + Math.floor(k / 2) * 0.55, W.y1 - 1, mat('#b59a52', 0.1));
       box(2.2, 1.2, 1.0, W.x1 - 1.6, fy + 0.6, cz, mat('#8a6a3a', 0.08));
     }
-    g.visible = false; grp.add(g); return g;
+    const gm = this.mergeGroup(g); gm.visible = false; grp.add(gm); return gm;
   },
   shadowDirty() { this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); },
   resize() {
-    const d = Math.min(this.q.pr, window.devicePixelRatio || 1) * (this.rscale || 1); this.dpr = d;
+    // phones: their screens are dense enough that 1.4x (1.1x at eye level, where the whole horizon is drawn) looks sharp and costs half the pixels
+    const coarse = this.coarse !== undefined ? this.coarse : (this.coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches));
+    const cap = coarse ? Math.min(this.q.pr, this.pmCam ? 1.1 : 1.4) : this.q.pr;
+    const d = Math.min(cap, window.devicePixelRatio || 1) * (this.rscale || 1); this.dpr = d; this.pmc = !!this.pmCam;
     const W = this.cv.clientWidth, H = this.cv.clientHeight;
     this.gl.setPixelRatio(d); this.gl.setSize(W, H, false);
     this.camera.aspect = W / H; this.camera.updateProjectionMatrix();
@@ -528,7 +560,7 @@ Object.assign(Renderer.prototype, {
       const h = this.standAt(s.x, s.y);
       if (this.dripLiving) this.dripLiving(s, st, dt);
       const hitAge = g.time - s.hitT, stAge = g.time - (s.startleT || -9), flinch = Math.max(hitAge >= 0 && hitAge < 0.35 ? 1 - hitAge / 0.35 : 0, stAge >= 0 && stAge < 0.3 ? (1 - stAge / 0.3) * 0.6 : 0);
-      A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 : 0;
+      A[0] = st.ph; A[1] = st.mv; A[2] = st.rn; A[3] = st.aim * (1 - flinch * 0.6); B[0] = st.cr; B[1] = st.pr; B[2] = flinch * 0.12; B[3] = Math.max(st.rc, flinch); C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = goreOn ? clamp((100 - s.hp) / 85, 0, 1) * 0.99 + (s.hp < 100 ? woundCode(s.p) : 0) : 0;
       const sc = SC * st.sc, wt = s.w.type;
       cw.push('body', s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
       if (sq.team === pt && this.xrayOn !== false && !(this.fpv && Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y) < 12)) cw.pushX(s.x, h, s.y, st.face, sc, A, B, C, st.col, st.helm, st.K);
@@ -555,7 +587,7 @@ Object.assign(Renderer.prototype, {
         const a0 = b.s && this.anim.get(b.s.id), f = a0 ? a0.face : b.a, kk = age / st.stagger;
         if (st.sx === undefined) { st.sx = b.x; st.sy = b.y; }
         st.x0 = st.sx + Math.cos(f) * age * 1.1; st.y0 = st.sy + Math.sin(f) * age * 1.1;
-        A[0] = (a0 ? a0.ph : 0) + age * 6; A[1] = 0.5 * (1 - kk); A[2] = 0; A[3] = 0; B[0] = kk * 0.75; B[1] = 0; B[2] = 0.1; B[3] = 1 - kk; C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = st.blood * 0.5;
+        A[0] = (a0 ? a0.ph : 0) + age * 6; A[1] = 0.5 * (1 - kk); A[2] = 0; A[3] = 0; B[0] = kk * 0.75; B[1] = 0; B[2] = 0.1; B[3] = 1 - kk; C[0] = 1; C[1] = st.seed; C[2] = 1; C[3] = st.blood * 0.5 + (SITE_CODE[b.site] || 0) * 128;
         if (a0) { A[0] = a0.ph + age * 6; a0.ph = A[0]; a0.mv = A[1]; a0.cr = B[0]; a0.aim = 0; a0.pr = 0; a0.rn = 0; a0.rc = 0; }
         const h = this.hAt(st.x0, st.y0), sc = SC * (a0 ? a0.sc : 1);
         cw.push('body', st.x0, h, st.y0, f, sc, A, B, C, st.col, st.helm, st.K);
@@ -583,13 +615,18 @@ Object.assign(Renderer.prototype, {
         if (slow && this.post && this.q.ao && !this.post.aoOff) { this.post.aoOff = true; this.rsT = 2.5; }
         else if (slow && this.gl.shadowMap.type === THREE.PCFSoftShadowMap) { this.gl.shadowMap.type = THREE.PCFShadowMap; this.shadowDirty(); this.rsT = 2.5; }
         else {
-          if (slow) this.rscale = Math.max(this.q.minScale || 0.75, this.rscale - 0.05);
+          if (slow) this.rscale = Math.max(this.coarse ? 0.6 : this.q.minScale || 0.75, this.rscale - 0.05);
           else if (fast && this.rscale < 1) this.rscale = Math.min(1, this.rscale + 0.05);
           else if (fast && this.post && this.post.aoOff && this.ftAvg < 11) this.post.aoOff = false;
           if (this.rscale !== prev) { this.resize(); this.rsT = 2.5; } else this.rsT = 1;
         }
       }
     }
+    if (this.pmc !== !!this.pmCam) this.resize();
+    // eye level on a phone: the far forest is lost in haze anyway, so stop drawing it; shadows refresh every other frame
+    if (this.treeChunks) { const fp = this.fpv, far = fp ? (this.coarse ? 470 : 1000) : 1e9; if (far !== this.tcFar || fp) { this.tcFar = far; const cx = fp ? fp.x : 0, cy = fp ? fp.y : 0; for (const c of this.treeChunks) { const v = !fp || Math.hypot(c.cx - cx, c.cy - cy) < far + 180; if (c.im.visible !== v) c.im.visible = v; } } }
+    if (this.coarse && this.fpv) { this.gl.shadowMap.autoUpdate = false; this.shF = (this.shF || 0) + 1; this.gl.shadowMap.needsUpdate = this.shF % 2 === 0; } else if (!this.gl.shadowMap.autoUpdate) this.gl.shadowMap.autoUpdate = true;
+    if (this.post && this.coarse) { const off = !!this.fpv; if (this.post.fpAo !== off) { this.post.fpAo = off; if (off) { this.post.aoPrev = this.post.aoOff; this.post.aoOff = true; } else this.post.aoOff = this.post.aoPrev; } }
     this.updateCamera(dt);
     this.updateSeeThrough(dt);
     this.bakeDecals();

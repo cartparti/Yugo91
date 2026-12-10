@@ -135,6 +135,19 @@ Object.assign(Renderer.prototype, {
           if (st.mask) for (let i = 0; i < 4; i++) this.spawnGib(st.x0, st.y0, h + 0.8, a, rand(3, 9), [rand(0.05, 0.1), rand(0.05, 0.1), rand(0.05, 0.12)], red);
         }
       }
+    } else if (b.hv && full && fresh && !b.crush) {
+      // a heavy machine-gun or cannon round does not make a hole, it takes away what it hits
+      const h = this.hAt(b.x, b.y), a = b.ha !== undefined ? b.ha : Math.random() * TAU, site = b.site || '';
+      const lose = (bit, z, sc, col) => { st.mask |= bit; this.spawnGib(st.x0, st.y0, h + z, a, rand(4, 10), sc, col || uni, true); poolS += 0.3; };
+      if (/head|neck/.test(site)) lose(16, 1.7, [0.15, 0.17, 0.15], b.h ? new THREE.Color(b.h) : skin);
+      else if (site === 'left arm') lose(32, 1.25, [0.1, 0.1, 0.5]);
+      else if (site === 'right arm') lose(64, 1.25, [0.1, 0.1, 0.5]);
+      else if (site === 'left leg') lose(Math.random() < 0.5 ? 2 : 1, 0.5, [0.13, 0.13, 0.45]);
+      else if (site === 'right leg') lose(Math.random() < 0.5 ? 8 : 4, 0.5, [0.13, 0.13, 0.45]);
+      for (let i = 0; i < 5; i++) this.spawnGib(st.x0, st.y0, h + rand(0.8, 1.4), a, rand(3, 9), [rand(0.04, 0.09), rand(0.04, 0.09), rand(0.05, 0.11)], red);
+      this.bloodBurst({ x: st.x0, y: st.y0, a, dmg: 120, kill: true, site });
+      for (let k = 0; k < 2; k++) { const dd = rand(1, 3); this.addDecal(st.x0 + Math.cos(a) * dd, st.y0 + Math.sin(a) * dd, k ? 0 : 1, a, 0.3, rand(0.8, 1.4), 0.2); }
+      st.blood = 0.95;
     } else if (!b.crush && fresh && b.site !== 'head' && b.site !== 'neck') {
       if (Math.random() < 0.3) st.stagger = rand(0.45, 1.0);
       if (Math.random() < 0.38) { st.wr = rand(0.6, 1); st.wrT = rand(10, 30); }

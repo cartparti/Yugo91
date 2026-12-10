@@ -30,6 +30,7 @@ class AirOps {
     for (const c of this.craft) {
       c.t += dt; c.rot += dt * (c.def.kind === 'lift' || c.def.kind === 'gunship' ? 28 : 40);
       if (!c.alive) { this.falling(c, dt); continue; }
+      if (c.flown) { this.flyPlayer(c, dt); continue; }
       const d = c.def, dTo = dist(c.x, c.y, c.tx, c.ty);
       let want = c.hd, spd = d.speed, alt = d.alt;
       if (d.kind === 'lift') {
@@ -69,6 +70,35 @@ class AirOps {
     for (const ch of this.chutes) ch.t += dt;
     this.chutes = this.chutes.filter(ch => ch.t < ch.T + 0.5);
     this.craft = this.craft.filter(c => !c.gone);
+  }
+  // a pilot's hands on the stick: helicopters hover, climb and sidle; jets keep flying and turn wide
+  flyPlayer(c, dt) {
+    const g = this.g, d = c.def, f = c.flown, heli = d.kind === 'lift' || d.kind === 'gunship';
+    if (heli) {
+      const ts = f.thr >= 0 ? f.thr * d.speed : f.thr * 8; c.speed += (ts - c.speed) * Math.min(1, dt * 1.1);
+      c.hd += f.steer * 1.1 * dt; c.bank += (f.steer * 0.3 - c.bank) * Math.min(1, dt * 3); c.z = clamp(c.z + f.climb * 11 * dt, 2.5, 240);
+    } else {
+      const ts = d.speed * (0.6 + 0.4 * Math.max(0, f.thr + 0.5) / 1.5); c.speed += (ts - c.speed) * Math.min(1, dt * 0.6);
+      c.hd += f.steer * 0.6 * dt; c.bank += (f.steer * 0.75 - c.bank) * Math.min(1, dt * 2.5); c.z = clamp(c.z + f.climb * 20 * dt, 35, 340);
+    }
+    c.x = clamp(c.x + Math.cos(c.hd) * c.speed * dt, -250, g.map.W + 250); c.y = clamp(c.y + Math.sin(c.hd) * c.speed * dt, -250, g.map.H + 250);
+    const team = c.team, by = { name: d.name, team };
+    c.fireCd = (c.fireCd || 0) - dt;
+    if (d.kind === 'gunship' && c.ammo) {
+      if (f.fire && c.fireCd <= 0 && c.ammo.rockets > 0) { // a pair of 57mm rockets where the nose points
+        c.fireCd = 0.3; const R = dist(c.x, c.y, f.ax, f.ay);
+        for (let i = 0; i < 2 && c.ammo.rockets > 0; i++) { c.ammo.rockets--; const x = f.ax + gauss() * (1.5 + R * 0.02), y = f.ay + gauss() * (1.5 + R * 0.02);
+          this.missiles.push({ kind: 'rocket', x: c.x, y: c.y, z: c.z, x1: x, y1: y, t: -i * 0.08, T: Math.max(0.4, R / 300), team, onHit: () => g.explode(x, y, { r: 6, dmg: 75, pen: 10 }, { name: '57mm rockets', team }, true) }); }
+        g.sound('rocket', c.x, c.y, true);
+      }
+      if (f.fire2 && c.fireCd <= 0 && c.ammo.atgm > 0) {
+        f.fire2 = false; let v = null, bd = 25; for (const o of g.vehicles) { if (!o.alive || o.team === team) continue; const dd = dist(o.x, o.y, f.ax, f.ay); if (dd < bd) { bd = dd; v = o; } }
+        const w = WEAPONS.malyutka; c.ammo.atgm--; c.atgm = c.ammo.atgm; c.fireCd = 1.2; const R = dist(c.x, c.y, f.ax, f.ay), tx = v ? v.x : f.ax, ty = v ? v.y : f.ay, hit = v && RNG() < 0.8 * (v.speed > 1 ? 0.85 : 1);
+        this.missiles.push({ kind: 'atgm', x: c.x, y: c.y, z: c.z, x1: tx, y1: ty, t: 0, T: Math.max(1.2, R / 140), team, onHit: () => { if (hit && v.alive) g.hitVehicle(v, c.x, c.y, w.pen, w.dmg, by, d.name); else g.explode(tx + rand(-3, 3), ty + rand(-3, 3), w.he, by, true); } });
+        g.sound('rocket', c.x, c.y, true);
+      }
+    }
+    if (d.kind === 'strike' && f.fire && c.fireCd <= 0 && c.dropped < d.bombs) { c.fireCd = 0.3; const lead = c.speed * 1.2; c.tx = c.x + Math.cos(c.hd) * lead; c.ty = c.y + Math.sin(c.hd) * lead; this.bomb(c, 0); }
   }
   landSquad(c) {
     const g = this.g; c.dropped = 1;

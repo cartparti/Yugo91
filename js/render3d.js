@@ -214,7 +214,7 @@ class Renderer {
     for (const t of trees) chunkOf(t.x, t.y).trees.push(t); for (const b of bushes) chunkOf(b.x, b.y).bushes.push(b);
     const autumn = ['#5f6b2a', '#717a2c', '#8c8a2e', '#b3862a', '#c9962c', '#d6a42f', '#b8642a', '#9a4c24', '#56652c'];
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color();
-    const mkIM = (geo, mat, n, ch) => { const g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(ch.cx, 40, ch.cy), CH * 0.75 + 30); const im = new THREE.InstancedMesh(g, mat, Math.max(1, n)); im.castShadow = im.receiveShadow = true; this.scene.add(im); return im; };
+    const mkIM = (geo, mat, n, ch) => { const g = geo.clone(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(ch.cx, 40, ch.cy), CH * 0.75 + 30); const im = new THREE.InstancedMesh(g, mat, Math.max(1, n)); im.castShadow = im.receiveShadow = true; this.scene.add(im); (this.treeChunks || (this.treeChunks = [])).push({ im, cx: ch.cx, cy: ch.cy }); return im; };
     for (const ch of chunks.values()) {
       const crowns = ch.trees.filter(t => t.kind !== 'pine'), pines = ch.trees.filter(t => t.kind === 'pine');
       const cIM = mkIM(crownGeo, leafMat, crowns.length, ch), pIM = mkIM(pineGeo, bushMat, pines.length, ch), tIM = mkIM(trunkGeo, trunkMat, ch.trees.length, ch);
@@ -340,15 +340,20 @@ class Renderer {
     const inset = b.kind === 'house' ? 1.0 : 0.6;
     const x0 = b.cx * CS + inset, z0 = b.cy * CS + inset, w = b.w * CS - inset * 2, d = b.h * CS - inset * 2;
     const cx = x0 + w / 2, cz = z0 + d / 2;
-    const gy = Math.min(this.hAt(x0, z0), this.hAt(x0 + w, z0), this.hAt(x0, z0 + d), this.hAt(x0 + w, z0 + d));
+    // stand on the highest ground under the footprint, so the uphill wall is never buried, and carry a plinth
+    // of stone down to the lowest corner so the downhill side does not float
+    const hs = [[x0, z0], [x0 + w, z0], [x0, z0 + d], [x0 + w, z0 + d], [cx, cz], [cx, z0], [cx, z0 + d], [x0, cz], [x0 + w, cz]].map(([x, z]) => this.hAt(x, z));
+    const gy = Math.max(...hs), gmin = Math.min(...hs), drop = gy - gmin + 1.2;
     let kind, storeys, roofK;
     if (b.kind === 'church') { kind = 'church'; storeys = 2; roofK = 'slate'; }
     else if (b.kind === 'barn') { kind = 'wood'; storeys = 1; roofK = 'tin'; }
     else { const k = r(); kind = k < 0.28 ? 'cream' : k < 0.48 ? 'white' : k < 0.62 ? 'yellow' : k < 0.7 ? 'pink' : 'brick'; storeys = w * d > 110 || r() < 0.45 ? 2 : 1; roofK = 'tile'; }
     const wallH = storeys * (b.kind === 'barn' ? 4.4 : 2.9);
     const wallMat = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind, storeys), roughness: 0.95 }));
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, wallH + 1.5, d), wallMat);
-    body.position.set(cx, gy + (wallH + 1.5) / 2 - 1.5, cz);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d), wallMat);
+    body.position.set(cx, gy + wallH / 2, cz);
+    { const pl = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, drop, d + 0.12), this.plinthMat || (this.plinthMat = this.injectFog(new THREE.MeshStandardMaterial({ color: '#5e584e', roughness: 1 }))));
+      pl.position.set(cx, gy + 0.25 - drop / 2, cz); pl.receiveShadow = true; grp.add(pl); }
     const plain = this.injectFog(new THREE.MeshStandardMaterial({ map: this.wallTexture(kind === 'brick' ? 'brick' : kind, 1), roughness: 0.95 }));
     body.castShadow = body.receiveShadow = true; grp.add(body);
     const roofMat = this.injectFog(new THREE.MeshStandardMaterial({ map: this.roofTexture(roofK), roughness: 0.85 }));
@@ -474,14 +479,14 @@ class Renderer {
         fragmentShader: 'varying vec3 vP; uniform vec3 top, hz; void main(){ float h = normalize(vP).y; gl_FragColor = vec4(mix(hz, top, smoothstep(0.0, 0.55, h)), 1.0); }' }));
       this.skyDome.renderOrder = -10; this.skyDome.frustumCulled = false; this.scene.add(this.skyDome);
     }
-    this.skyDome.visible = true; this.skyDome.scale.setScalar(1300);
+    this.skyDome.visible = true; this.skyDome.scale.setScalar(this.coarse ? 850 : 1300);
     let sx = 0, sy = 0; if (this.shake > 0) { sx = rand(-1, 1) * this.shake * 0.04; sy = rand(-1, 1) * this.shake * 0.04; this.shake *= 0.88; if (this.shake < 0.2) this.shake = 0; }
     cam.position.set(f.x, f.z + sy, f.y); this.skyDome.position.copy(cam.position);
     cam.lookAt(f.x + f.dx * 50 + sx, f.z + f.dz * 50, f.y + f.dy * 50);
-    if (Math.abs(cam.fov - f.fov) > 0.05 || cam.near !== 0.25) { cam.fov += (f.fov - cam.fov) * Math.min(1, dt * 12 || 1); cam.near = 0.25; cam.far = 1600; cam.updateProjectionMatrix(); }
+    if (Math.abs(cam.fov - f.fov) > 0.05 || cam.near !== 0.25 || cam.far !== (this.coarse ? 900 : 1600)) { cam.fov += (f.fov - cam.fov) * Math.min(1, dt * 12 || 1); cam.near = 0.25; cam.far = this.coarse ? 900 : 1600; cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();
     const c = this.cam; c.x = clamp(f.cx, 0, this.m.W); c.y = clamp(f.cy, 0, this.m.H); c.z = 8; this.dist = 30;
-    const wf = this.wxFog || 1; this.scene.fog.near = 220 * wf; this.scene.fog.far = 1250 * Math.max(wf, 0.25);
+    const wf = this.wxFog || 1; this.scene.fog.near = (this.coarse ? 140 : 220) * wf; this.scene.fog.far = (this.coarse ? 700 : 1250) * Math.max(wf, 0.25);
     const th = this.hAt(c.x, c.y), ext = 70;
     this.sun.position.set(c.x + this.sunDir.x * 400, th + this.sunDir.y * 400, c.y + this.sunDir.z * 400);
     this.sun.target.position.set(c.x, th, c.y); this.sun.target.updateMatrixWorld();
@@ -490,19 +495,23 @@ class Renderer {
   updateCamera(dt) {
     if (this.fpv) { this.updateFpv(dt); return; }
     if (this.skyDome) this.skyDome.visible = false;
-    if (this.camera.near !== 5) { this.camera.fov = 30; this.camera.near = 5; this.camera.far = 6000; this.camera.updateProjectionMatrix(); }
+    const D = this.dist, near = clamp(D * 0.06, 0.4, 5);
+    if (this.camera.near !== near || this.camera.fov !== 30) { this.camera.fov = 30; this.camera.near = near; this.camera.far = 6000; this.camera.updateProjectionMatrix(); }
     this.yaw += angDiff(this.yaw, this.yawT) * Math.min(1, dt * 8);
     const c = this.cam, m = this.m;
     c.x = clamp(c.x, 0, m.W); c.y = clamp(c.y, 0, m.H);
-    const D = this.dist, th = this.hAt(c.x, c.y);
+    const th = this.hAt(c.x, c.y);
     if (this.noShake) this.shake = 0;
     let sx = 0, sy = 0; if (this.shake > 0) { sx = rand(-1, 1) * this.shake * 0.25; sy = rand(-1, 1) * this.shake * 0.25; this.shake *= 0.9; if (this.shake < 0.2) this.shake = 0; }
-    const cp = Math.cos(this.pitch), spi = Math.sin(this.pitch);
-    this.camera.position.set(c.x + Math.cos(this.yaw) * cp * D + sx, th + spi * D, c.y + Math.sin(this.yaw) * cp * D + sy);
-    this.camera.lookAt(c.x + sx, th, c.y + sy);
+    // close in, the camera comes down from above toward the eye level of the men, and looks at their chests
+    const lowK = clamp((D - 10) / 150, 0, 1), pe = lerp(0.2, this.pitch, Math.sqrt(lowK)), lift = (1 - lowK) * 1.3;
+    const cp = Math.cos(pe), spi = Math.sin(pe);
+    let camY = th + lift + spi * D; const gx = c.x + Math.cos(this.yaw) * cp * D, gy = c.y + Math.sin(this.yaw) * cp * D; camY = Math.max(camY, this.hAt(gx, gy) + 1.2);
+    this.camera.position.set(gx + sx, camY, gy + sy);
+    this.camera.lookAt(c.x + sx, th + lift, c.y + sy);
     this.camera.updateMatrixWorld();
     c.z = 420 / D;
-    const wf = this.wxFog || 1; this.scene.fog.near = (this.pmCam ? 260 : D * 1.7) * wf; this.scene.fog.far = (this.pmCam ? 1200 : D * 4.5) * Math.max(wf, 0.45);
+    const wf = this.wxFog || 1; this.scene.fog.near = (this.pmCam ? 260 : Math.max(D * 1.7, lerp(220, D * 1.7, lowK))) * wf; this.scene.fog.far = (this.pmCam ? 1200 : Math.max(D * 4.5, lerp(1100, D * 4.5, lowK))) * Math.max(wf, 0.45);
     // sun follows view
     const ext = clamp(D * 0.55, 60, 420);
     this.sun.position.set(c.x + this.sunDir.x * 400, th + this.sunDir.y * 400, c.y + this.sunDir.z * 400);
@@ -511,7 +520,7 @@ class Renderer {
   }
   zoomAt(f, sx, sy) {
     const before = this.s2w(sx, sy);
-    this.dist = clamp(this.dist * f, 70, 1100); this.updateCamera(0);
+    this.dist = clamp(this.dist * f, 9, 1100); this.updateCamera(0);
     const after = this.s2w(sx, sy);
     if (before && after) { this.cam.x += before[0] - after[0]; this.cam.y += before[1] - after[1]; }
   }
@@ -569,6 +578,19 @@ class Renderer {
     const g = this.g, ctx = this.octx, W = this.cv.clientWidth, H = this.cv.clientHeight, pt = g.playerTeam;
     ctx.setTransform(this.odpr, 0, 0, this.odpr, 0, 0); ctx.clearRect(0, 0, W, H);
     const on = (s) => s[0] > -50 && s[0] < W + 50 && s[1] > -50 && s[1] < H + 50 && s[2] < 1;
+    // eye level: a small red mark over every enemy your side has spotted, so a man in a hedge at 200 m is not lost
+    if (this.fpv && !(ui.pm && ui.pm.scopedNow)) {
+      ctx.fillStyle = 'rgba(235,70,55,.9)'; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1;
+      for (const sq of g.squads) { if (sq.team === pt) continue; for (const s of sq.soldiers) { if (!s.alive || !g.seenS(s, pt)) continue; const dd = Math.hypot(s.x - this.fpv.x, s.y - this.fpv.y); if (dd < 25 || dd > 700) continue;
+        const c = this.w2s(s.x, s.y, (s.pose === 'prone' ? 0.6 : 2.1) + (this.floors && this.standAt(s.x, s.y) - this.hAt(s.x, s.y) || 0)); if (!on(c)) continue; const k = dd > 250 ? 4 : 5;
+        ctx.beginPath(); ctx.moveTo(c[0] - k, c[1] - k * 1.6); ctx.lineTo(c[0] + k, c[1] - k * 1.6); ctx.lineTo(c[0], c[1] - 2); ctx.closePath(); ctx.fill(); ctx.stroke(); } }
+      for (const v of g.vehicles) { if (!v.alive || v.team === pt || !g.visibleTo(v, pt)) continue; const dd = Math.hypot(v.x - this.fpv.x, v.y - this.fpv.y); if (dd < 30) continue; const c = this.w2s(v.x, v.y, 4.5); if (!on(c)) continue;
+        ctx.beginPath(); ctx.moveTo(c[0] - 7, c[1] - 11); ctx.lineTo(c[0] + 7, c[1] - 11); ctx.lineTo(c[0], c[1] - 2); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    }
+    // fire missions your own units are firing on a spot
+    if (!this.fpv) for (const u of g.units) { const af = u.alive && u.team === pt && u.areaFire; if (!af || g.time > af.until) continue;
+      ctx.strokeStyle = 'rgba(255,120,60,.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]); this.ring(ctx, af.x, af.y, 8, 0.3); ctx.stroke(); ctx.setLineDash([]);
+      const c = this.w2s(af.x, af.y), cu = this.w2s(u.x, u.y); if (on(c) && on(cu) && ui.sel && ui.sel.has(u)) { ctx.strokeStyle = 'rgba(255,120,60,.35)'; ctx.beginPath(); ctx.moveTo(cu[0], cu[1]); ctx.lineTo(c[0], c[1]); ctx.stroke(); } }
     // flags
     for (const f of this.m.flags) {
       const c = this.w2s(f.x, f.y); if (!on(c)) continue;

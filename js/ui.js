@@ -137,8 +137,9 @@ class UI {
       if (k === 'a' && !e.ctrlKey) this.setOrder('amove');
       if (k === 'f') this.setOrder('fast');
       if (k === 'r') this.setOrder('reverse');
-      if (k === 'q') this.r.rotate(-1);
-      if (k === 'e') this.r.rotate(1);
+      if (k === 'q') { this.r.rotate(-1); this.followManual = true; }
+      if (k === 'e') { this.r.rotate(1); this.followManual = true; }
+      if (k === 'c' && !e.repeat) this.toggleFollowCam();
       if (k === 's') this.doStop();
       if (k === 'h') this.toggleHold();
       if (k === 'x') this.setOrder('attack');
@@ -296,6 +297,8 @@ class UI {
     $('pmquit').addEventListener('click', () => { this.closePause(); this.quitToMenu(); });
     $('dgo').addEventListener('click', () => { if (!this.game) return; this.cmd({ k: 'go' }); $('deploy').hidden = true; this.sel.clear(); this.refreshSel(); });
     $('pointbtn').addEventListener('click', () => this.takePoint());
+    $('followbtn').addEventListener('click', () => this.toggleFollowCam());
+    $('flybtn').addEventListener('click', () => { const c = this.myCraft(); if (c) this.fly(c); });
     $('dztake').addEventListener('click', () => { const s = this.dz; if (s && s.alive && s.squad.team === this.me) this.takePoint(s); });
   }
   openPause() { if (!this.game || this.game.over) return; this.pausedBefore = this.paused; if (!this.paused && !(this.drv && this.drv.linked)) this.togglePause(); $('pmrestart').hidden = !!(this.drv && this.drv.linked); $('pausem').hidden = false; }
@@ -305,10 +308,16 @@ class UI {
     if (!this.game || this.game.over) return;
     if (this.game.deploy) { this.flashMsg('Begin the battle first'); return; }
     if (this.drv && this.drv.mode !== 'solo') { this.flashMsg(this.drv.linked ? 'Point Man is not available in a linked battle' : 'This is a replay'); return; }
-    if (!s) { const sq = [...this.sel].find(u => u.alive && u.soldiers && u.team === this.me); if (!sq) { this.flashMsg('Select a squad to take point'); return; } s = sq.soldiers.find(o => o.alive && o.role === 'Squad leader') || sq.soldiers.find(o => o.alive && o.w.type !== 'mortar') || sq.live[0]; }
+    if (!s) { const sq = [...this.sel].find(u => u.alive && u.soldiers && u.team === this.me);
+      if (!sq) { const v = [...this.sel].find(u => u.alive && u.kind === 'veh' && u.team === this.me); if (v) { this.drive(v); return; }
+        const c = this.myCraft(); if (c) { this.fly(c); return; } this.flashMsg('Select a squad or a vehicle to take control'); return; } s = sq.soldiers.find(o => o.alive && o.role === 'Squad leader') || sq.soldiers.find(o => o.alive && o.w.type !== 'mortar') || sq.live[0]; }
     if (!s) return;
     if (this.pm) this.pm.enter(s); else this.pm = new PointMan(this, s);
   }
+  // the controls of a vehicle, or of an aircraft you have called in
+  myCraft() { const A = this.game && this.game.air; if (!A) return null; const L = A.craft.filter(c => c.alive && !c.gone && c.team === this.me && c.phase !== 'out'); return L[L.length - 1] || null; }
+  drive(v) { if (this.pm) this.pm.exit(); this.pm = new Controls(this, { v }); }
+  fly(c) { if (this.drv && this.drv.mode !== 'solo') { this.flashMsg('Not available in a linked battle or a replay'); return; } if (this.pm) this.pm.exit(); this.pm = new Controls(this, { c }); }
   teardown() {
     if (this.pm) this.pm.exit();
     if (this.drv && this.drv.rec && this.drv.rec.end > 60) this.lastRec = this.drv.rec;
@@ -427,7 +436,9 @@ class UI {
       this.cmd({ k: 'atk', u: this.selIds(), e: enemy.id });
       this.marks.push({ x: enemy.x, y: enemy.y, t: performance.now(), col: 'rgba(255,90,70,A)' });
     } else if (this.order === 'attack') {
-      this.flashMsg('No visible enemy there');
+      // no one to be seen there: fire on the spot itself
+      this.cmd({ k: 'afire', u: this.selIds(), x: wx, y: wy }); this.marks.push({ x: wx, y: wy, t: performance.now(), col: 'rgba(255,120,60,A)', area: true });
+      this.flashMsg('Firing on that position');
     } else this.issueMove(wx, wy, this.order || (fast ? 'fast' : 'move'));
     if (!shift) { this.order = null; this.updateCursor(); }
   }
@@ -557,6 +568,13 @@ class UI {
     this.dz = s; this.dzKey = ''; $('dossier').hidden = false; $('hud').classList.add('dzopen'); this.renderDossier(true);
     if (this.follow && this.follow !== s) this.follow = s;
   }
+  // follow cam: down among the men of whatever is selected (C)
+  toggleFollowCam() {
+    if (this.follow && this.followClose) { this.follow = null; this.followClose = false; $('dzfollow').classList.remove('on'); $('followbtn') && $('followbtn').classList.remove('on'); this.r.dist = Math.max(this.r.dist, 140); return; }
+    const u = this.dz || [...this.sel].find(u => u.alive); if (!u) { this.flashMsg('Select a unit or a man to follow'); return; }
+    const s = u.soldiers ? (u.soldiers.find(o => o.alive && o.leader) || u.soldiers.find(o => o.alive)) : u; if (!s) return;
+    this.follow = s; this.followClose = true; this.followManual = false; $('followbtn') && $('followbtn').classList.add('on'); this.flashMsg(`Following ${s.p ? s.p.first + ' ' + s.p.last : s.name} · C to stop`);
+  }
   closeDossier() { this.dz = null; this.follow = null; $('dossier').hidden = true; $('hud').classList.remove('dzopen'); $('dzfollow').classList.remove('on'); this.refreshSel(); }
   cycleDossier(d) { const s = this.dz; if (!s) return; const L = s.squad.soldiers, i = L.indexOf(s); this.openDossier(L[(i + d + L.length) % L.length]); if (this.follow) this.follow = this.dz; }
   renderDossier(force) {
@@ -606,6 +624,7 @@ class UI {
     $('dztake').hidden = !(s.alive && mine && !s.pm && !g.deploy);
   }
   hud() {
+    { const fb = $('flybtn'), on = !this.pm && !!this.myCraft(); if (fb.hidden === on) fb.hidden = !on; }
     const g = this.game;
     $('pts').textContent = Math.floor(g.points[this.me]);
     const owned = g.map.flags.filter(f => f.owner === this.me).length;
@@ -678,10 +697,12 @@ class UI {
       if (this.mouse.x < m) px -= sp; else if (this.mouse.x > W - m) px += sp;
       if (this.mouse.y < m) py -= sp; else if (this.mouse.y > H - m) py += sp;
     }
-    if (px || py || (this.drag && this.drag.pan)) { if (this.follow) { this.follow = null; $('dzfollow').classList.remove('on'); } }
+    if (px || py || (this.drag && this.drag.pan)) { if (this.follow) { this.follow = null; this.followClose = false; $('dzfollow').classList.remove('on'); $('followbtn').classList.remove('on'); } }
     if ((px || py) && !this.pm) this.r.panScreen(px, py);
     if (this.camGo) { const c = this.r.cam, k = Math.min(1, dt * 3.5); c.x += (this.camGo.x - c.x) * k; c.y += (this.camGo.y - c.y) * k; if (Math.hypot(this.camGo.x - c.x, this.camGo.y - c.y) < 2) this.camGo = null; }
-    if (this.follow) { const s = this.follow, b = s.alive ? s : s.body; if (b) { const k = Math.min(1, dt * 4); this.r.cam.x += (b.x - this.r.cam.x) * k; this.r.cam.y += (b.y - this.r.cam.y) * k; } }
+    if (this.follow) { const s = this.follow, b = s.alive || s.kind === 'veh' ? s : s.body; if (b) { const k = Math.min(1, dt * 4); this.r.cam.x += (b.x - this.r.cam.x) * k; this.r.cam.y += (b.y - this.r.cam.y) * k;
+      // a follow camera that settles in close behind him and swings round slowly as he turns
+      if (this.followClose) { const r = this.r, want = s.kind === 'veh' ? 26 : 13; r.dist += (want - r.dist) * Math.min(1, dt * 3); const hd = s.kind === 'veh' ? s.hd : (s.face || 0); if (!this.followManual) r.yawT = hd + Math.PI + Math.sin(performance.now() / 9000) * 0.5; } } }
     const D = this.drv;
     if (D && this.seekTo > this.game.tick) { // replay fast-forward: as many ticks as fit in a frame
       const t0 = performance.now(); while (this.game.tick < this.seekTo && performance.now() - t0 < 40 && D.step()) {}

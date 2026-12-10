@@ -81,6 +81,9 @@ function shortName(s) { const p = s.p; return p ? `${RANK_ABBR[p.rank] || ''} ${
 function clockStr(t) { const s = Math.floor(BATTLE_START + t), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`; }
 
 const WOUND_SITES = [['head', 7], ['neck', 3], ['chest', 20], ['abdomen', 14], ['left arm', 11], ['right arm', 11], ['left leg', 16], ['right leg', 16], ['pelvis', 4]];
+const SITE_CODE = { head: 1, neck: 2, chest: 3, abdomen: 4, 'left arm': 5, 'right arm': 6, 'left leg': 7, 'right leg': 8, pelvis: 9 };
+// the wound to show on his uniform: the last gunshot, else none (shrapnel peppers him all over)
+function woundCode(p) { if (!p || !p.wounds) return 0; for (let i = p.wounds.length - 1; i >= 0; i--) { const c = SITE_CODE[p.wounds[i].site]; if (c) return c * 128; } return 0; }
 function woundSite() { return wChoice(RNG, WOUND_SITES); }
 function conditionOf(s) {
   if (!s.alive && s.p.evac) return { k: 'evac', t: 'Evacuated to the aid post' };

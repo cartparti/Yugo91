@@ -119,7 +119,7 @@ Object.assign(Renderer.prototype, {
   drawAirOverlay(ctx, on) {
     const g = this.g, air = g.air, pt = g.playerTeam; if (!air) return;
     for (const c of air.craft) {
-      if (!c.alive) continue; const gh = this.hAt(clamp(c.x, 0, this.m.W), clamp(c.y, 0, this.m.H)), s = this.w2s(c.x, c.y, c.z + 6); if (!on(s)) continue;
+      if (!c.alive || c.flown) continue; const gh = this.hAt(clamp(c.x, 0, this.m.W), clamp(c.y, 0, this.m.H)), s = this.w2s(c.x, c.y, c.z + 6); if (!on(s)) continue;
       const mine = c.team === pt, col = mine ? '#9cc8ff' : '#ff9a88';
       const lb = (c.def.name.split(' ')[0]) + (mine && c.def.kind === 'gunship' && c.phase === 'loiter' ? ` · ${Math.max(0, Math.ceil(c.def.loiter - c.t))}s` : '');
       ctx.font = '700 10px "Barlow",sans-serif'; ctx.textAlign = 'center'; const tw = ctx.measureText(lb).width + 12;

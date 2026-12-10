@@ -211,12 +211,23 @@ class Game {
     src.flash = 0.06; if (src.kind === 'sold') { src.lastShot = this.time; src.reveal = 2.5; } else this.muzzle(sx, sy, src.tr !== undefined ? src.tr : b.a, kind === 'autocannon' ? 1.6 : kind === 'hmg' ? 1.2 : 0.9);
     this.sound(w.snd, sx, sy);
   }
+  // rounds into a spot: they fall around it; a man lying unseen there can still be hit, and everyone near it keeps his head down
+  areaRounds(src, af, w, n, k, team, o = {}) {
+    const near = [], R = 8, sqs = new Set();
+    for (const sq of this.squads) { if (sq.team === team) continue; for (const s of sq.soldiers) if (s.alive && dist(s.x, s.y, af.x, af.y) < R) { near.push(s); sqs.add(sq); } }
+    const pt = { kind: 'pt', x: af.x, y: af.y, alive: true, pose: 'prone' }, cyc = o.cyc || w.cyc || 0.1;
+    for (let i = 0; i < n; i++) this.round({ src, t: pt, w, at: i * cyc, mx: o.mx, my: o.my, mz: o.mz,
+      pick: () => { const l = near.filter(s => s.alive); return l.length && RNG() < 0.5 ? l[Math.floor(RNG() * l.length)] : { kind: 'pt', x: af.x + gauss() * 2.5, y: af.y + gauss() * 2.5, alive: true, pose: 'prone' }; },
+      p: t => t.kind === 'sold' ? w.acc * k * 0.35 * coverVs(t.x, t.y, src.x, src.y) * poseCover(t) : 0 });
+    for (const sq of sqs) { sq.suppress((w.sup || 3) * n * 0.8); sq.underFire && sq.underFire(src); }
+    for (const s of near) s.fear = Math.min(100, s.fear + (w.sup || 3) * n * 0.6 / s.courage);
+  }
   bulletArrive(b) {
     const t = b.tgt, w = b.w;
     if (b.onHit) b.onHit(b);
     else if (b.hit && t.alive) {
       if (t.kind === 'veh') { this.hitVehicle(t, b.x0, b.y0, w.pen, w.dmg * (w.type === 'autocannon' ? 1 : 0.18), b.src); t.shake && t.shake(0.25); }
-      else t.hit(w.dmg * rand(0.7, 1.3), b.src, b.src.kind === 'veh' ? w.name : undefined);
+      else { this.hitHeavy = b.kind === 'hmg' || b.kind === 'autocannon' ? b.a : null; t.hit(w.dmg * rand(0.7, 1.3), b.src, b.src.kind === 'veh' ? w.name : undefined); this.hitHeavy = null; }
     }
     if (w.he && w.type === 'autocannon' && t.kind !== 'veh' && RNG() < 0.5 / Math.sqrt(w.burst || 1)) this.explode(b.x1, b.y1, { r: w.he.r, dmg: w.he.dmg * 0.4 }, b.src, true);
     if (!(b.hit && t.kind === 'sold')) this.fx.push({ type: 'bimpact', x: b.x1, y: b.y1, z: b.z1, a: b.a, big: b.kind === 'autocannon' || b.kind === 'hmg', veh: b.hit && t.kind === 'veh', t: 0, life: 0.05, tracer: b.tracer });
@@ -309,7 +320,7 @@ class Game {
   }
   onSoldierDeath(s, src) {
     const bc = this.blastCtx;
-    this.bodies.push({ x: s.x, y: s.y, a: s.face + rand(-0.6, 0.6), c: s.col, h: s.helmet, t: this.time, dir: RNG() < 0.5 ? 1 : -1, wk: s.w.type, sl: s.role === 'Squad leader', at: !!s.at, sc: s.sc || 1, s, bx: bc ? bc.x : undefined, by: bc ? bc.y : undefined, br: bc ? bc.r : 0, crush: bc && bc.crush, site: s.p.died && s.p.died.site, ha: s.lastHitA, face: s.face }); s.body = this.bodies[this.bodies.length - 1];
+    this.bodies.push({ x: s.x, y: s.y, a: s.face + rand(-0.6, 0.6), c: s.col, h: s.helmet, t: this.time, dir: RNG() < 0.5 ? 1 : -1, wk: s.w.type, sl: s.role === 'Squad leader', at: !!s.at, sc: s.sc || 1, s, bx: bc ? bc.x : undefined, by: bc ? bc.y : undefined, br: bc ? bc.r : 0, crush: bc && bc.crush, hv: !bc && this.hitHeavy != null, site: s.p.died && s.p.died.site, ha: s.lastHitA, face: s.face }); s.body = this.bodies[this.bodies.length - 1];
     if (this.bodies.length > 400) this.bodies.shift();
     this.tickets[s.team] = Math.max(0, this.tickets[s.team] - 1); if (s.squad.def.cost > 0 || s.role === 'Crewman') this.dead[s.team]++;
     const sq = s.squad; sq.morale -= 9; sq.suppress(12);

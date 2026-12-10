@@ -92,11 +92,11 @@ class Squad {
     if (this.state === 'broken' || (this.pmS && this.pmS.alive)) return;
     const p = G.map.findPath(this.anchor.x, this.anchor.y, x, y, 'foot');
     if (!p.length) return;
-    this.path = p; this.pi = 0; this.mode = mode; this.forced = null; this.slots = null;
+    this.path = p; this.pi = 0; this.mode = mode; this.forced = null; this.slots = null; this.areaFire = null;
     this.dest = { x, y }; this.orderT = G.time; this.engTask = null; this.working = null;
     for (const s of this.soldiers) s.goDelay = s.react * rand(0.6, 1.6);
   }
-  stop() { this.path = null; this.forced = null; this.slots = null; this.anchor.x = this.x; this.anchor.y = this.y; }
+  stop() { this.path = null; this.forced = null; this.slots = null; this.areaFire = null; this.anchor.x = this.x; this.anchor.y = this.y; }
   // someone is shooting at us: remember where from, even if we cannot see him
   underFire(src) { if (!src || src.x === undefined) return; this.fireX = src.x; this.fireY = src.y; this.fireT = G.time; }
   // the point the squad has to take cover against: the enemies it can see, weighted by closeness, and the last muzzle flashes
@@ -119,7 +119,9 @@ class Squad {
     }
     return best;
   }
-  attack(u) { this.forced = u; if (this.path && this.mode !== 'fast') this.path = null; this.slots = null; }
+  attack(u) { this.forced = u; this.areaFire = null; if (this.path && this.mode !== 'fast') this.path = null; this.slots = null; }
+  // fire on a spot: a hedge, a window, a wood edge, whether or not anyone there can be seen
+  fireAt(x, y) { this.areaFire = { x, y, until: G.time + 60 }; this.forced = null; if (this.path && this.mode !== 'fast') this.path = null; this.slots = null; }
   suppress(v) { this.sup = Math.min(100, this.sup + v); if (v > 3) this.morale -= v * 0.06; for (const s of this.soldiers) if (s.alive) s.fear = Math.min(100, s.fear + v * (0.1 + RNG() * 0.25) / s.courage); }
   update(dt) {
     const live = this.live;
@@ -380,12 +382,13 @@ class Squad {
     if (s.cd > 0) return;
     if (s.w.type === 'mortar') {
       if (moving) return;
-      const t = this.pickMortarTarget(s);
+      let t = this.pickMortarTarget(s); const af = this.areaFire && G.time < this.areaFire.until ? this.areaFire : null;
+      if (af && (!t || this.forced === null)) { const d = dist(s.x, s.y, af.x, af.y); if (d >= s.w.min && d <= s.w.range) t = af; }
       if (t && s.ammo > 0) { s.ammo--; s.cd = s.w.rof * rand(0.9, 1.2); s.face = Math.atan2(t.y - s.y, t.x - s.x); G.fireMortar(s, t.x, t.y, s.w); s.reveal = 1.5; }
       return;
     }
     const t = this.pickTarget(s, s.w, false);
-    if (!t) { s.cd = 0.3; return; }
+    if (!t) { const af = this.areaFire && G.time < this.areaFire.until ? this.areaFire : null; if (af && s.ammo > 0 && dist(s.x, s.y, af.x, af.y) < s.w.range && s.w.type !== 'mortar') { this.fireArea(s, af, s.moving); return; } s.cd = 0.3; return; }
     // grenade
     if (s.gcd <= 0 && s.nades > 0 && t.kind === 'sold' && dist(s.x, s.y, t.x, t.y) < 30 && coverVs(t.x, t.y, s.x, s.y) < 0.7) {
       s.gcd = rand(15, 25); s.nades--; G.throwGrenade(s, t.x, t.y); s.cd = 1.5; return;
@@ -454,6 +457,16 @@ class Squad {
       for (const o of t.squad.soldiers) { if (!o.alive) continue; const dd = o === t ? 0 : dist(o.x, o.y, t.x, t.y); if (dd < 6) o.fear = Math.min(100, o.fear + nf * (1 - dd / 7) / o.courage); }
     }
   }
+  fireArea(s, af, moving) {
+    const w = s.w, d = dist(s.x, s.y, af.x, af.y), B = w.burst || 1;
+    // suppressive fire is a steady rate, not a mag dump: single shots from a rifle, bursts from a gun
+    const n = w.type === 'rifle' || w.type === 'sniper' ? 1 : B;
+    s.cd = w.rof * (n / B) * rand(1.0, 1.5); if (n < B) s.cd = Math.max(s.cd, 0.45);
+    const shots = Math.min(n, s.ammo); s.ammo = Math.max(0, s.ammo - n); if (shots <= 0) return;
+    s.face = Math.atan2(af.y - s.y, af.x - s.x); s.reveal = 2.5; s.lastShot = G.time; s.shotAt = null; s.p.shots += shots;
+    const fall = 1 - Math.pow(d / w.range, 1.5) * 0.8, mult = (this.state === 'pinned' ? 0.3 : this.state === 'suppressed' ? 0.6 : 1) * (moving ? 0.45 : 1), team = this.team;
+    G.areaRounds(s, af, w, shots, fall * mult, team);
+  }
   fireAT(s, t) {
     const w = s.at; s.atAmmo--; s.atCd = w.rof * rand(0.9, 1.2); s.cd = 2; s.reveal = 3; s.flash = 0.15;
     s.face = Math.atan2(t.y - s.y, t.x - s.x);
@@ -478,10 +491,11 @@ class Vehicle {
     if (this.immobile) return;
     const p = G.map.findPath(this.x, this.y, x, y, this.def.move);
     if (!p.length) return;
-    this.path = p; this.pi = 0; this.mode = mode; this.reverse = mode === 'reverse'; this.forced = null;
+    this.path = p; this.pi = 0; this.mode = mode; this.reverse = mode === 'reverse'; this.forced = null; this.areaFire = null;
   }
-  stop() { this.path = null; this.forced = null; }
-  attack(u) { this.forced = u; }
+  stop() { this.path = null; this.forced = null; this.areaFire = null; }
+  attack(u) { this.forced = u; this.areaFire = null; }
+  fireAt(x, y) { this.areaFire = { x, y, until: G.time + 60 }; this.forced = null; }
   shake(t) { this.shaken = Math.max(this.shaken, t); }
   update(dt) {
     const map = G.map;
@@ -530,6 +544,13 @@ class Vehicle {
         want = Math.min(want, dEnd * 0.7 + 1.2);
       }
     }
+    // the player at the controls: throttle and steering straight onto the tracks or wheels
+    if (this.drv) {
+      const dd = this.drv; this.path = null; this.unstickT = 0; this.reverse = false;
+      if (this.immobile) want = 0;
+      else { const c = map.costs[MOVE_IDX[this.def.move]][map.idx(this.x, this.y)]; want = dd.thr * this.def.speed / Math.min(c, 5) * (dd.thr < 0 ? 0.45 : 1);
+        this.hd += dd.steer * dt * (track ? 1.0 * (Math.abs(dd.thr) > 0.1 ? 0.8 : 1) : 0.8 * clamp(Math.abs(this.speed) / 3, 0, 1) * Math.sign(this.speed || 1)); }
+    }
     this.speed += clamp(want - this.speed, -6 * dt, 2.5 * dt);
     if (Math.abs(this.speed) > 0.05) {
       const dir = this.reverse ? -1 : 1;
@@ -565,8 +586,10 @@ class Vehicle {
     this.tgtT -= dt;
     if (this.tgtT <= 0) { this.tgtT = 0.5; this.acquire(); }
     const main = this.guns[0];
-    let aim = (main && main.target) || (this.guns[1] && this.guns[1].target);
-    if (aim) {
+    const af = this.areaFire && G.time < this.areaFire.until ? this.areaFire : null; if (this.areaFire && !af) this.areaFire = null;
+    let aim = (main && main.target) || (this.guns[1] && this.guns[1].target) || af;
+    if (this.drv) { const rate = (this.def.model === 'tank' ? 0.6 : 1.4) * dt; this.tr += clamp(angDiff(this.tr, this.drv.aimA), -rate, rate); }
+    else if (aim) {
       const ta = Math.atan2(aim.y - this.y, aim.x - this.x);
       const rate = (this.def.model === 'tank' ? 0.55 : 1.4) * dt;
       this.tr += clamp(angDiff(this.tr, ta), -rate, rate);
@@ -575,9 +598,18 @@ class Vehicle {
     }
     for (let gi = 0; gi < this.guns.length; gi++) {
       const g = this.guns[gi]; g.cd -= dt;
-      if (!g.target || !g.target.alive || g.cd > 0 || g.ammo <= 0 || this.holdFire) continue;
+      if (this.drv && (gi === 0 || gi === this.drv.g2)) {
+        const dv = this.drv; if (!(gi === 0 ? dv.fire : dv.fire2) || g.cd > 0 || g.ammo <= 0) continue;
+        if (gi === 0 && this.gunDmg && g.w.type === 'cannon') continue;
+        const t = dv.tv && dv.tv.alive ? dv.tv : { kind: 'pt', x: dv.ax, y: dv.ay, alive: true, aimed: true }, ta = Math.atan2(t.y - this.y, t.x - this.x);
+        if ((gi === 0 || this.def.model === 'tank' || this.def.model === 'ifv') && Math.abs(angDiff(this.tr, ta)) > (g.w.type === 'cannon' ? 0.035 : 0.12)) continue;
+        if (g.w.type === 'at' && t.kind !== 'veh') continue;
+        this.fire(g, t); continue;
+      }
+      const area = !g.target && af && g.w.type !== 'at' && dist(this.x, this.y, af.x, af.y) < g.w.range;
+      if ((!area && (!g.target || !g.target.alive)) || g.cd > 0 || g.ammo <= 0 || this.holdFire) continue;
       if (gi === 0 && this.gunDmg && g.w.type === 'cannon') continue;
-      const t = g.target, ta = Math.atan2(t.y - this.y, t.x - this.x);
+      const t = area ? { kind: 'pt', x: af.x, y: af.y, alive: true } : g.target, ta = Math.atan2(t.y - this.y, t.x - this.x);
       const tol = g.w.type === 'cannon' || g.w.atgm ? 0.05 : 0.25;
       const turretWeapon = gi === 0 || this.def.model === 'tank' || this.def.model === 'ifv';
       if (turretWeapon && Math.abs(angDiff(this.tr, ta)) > tol) continue;
@@ -623,7 +655,7 @@ class Vehicle {
         const ex = hit ? t.x : t.x + rand(-6, 6) + Math.cos(this.tr) * rand(0, 15), ey = hit ? t.y : t.y + rand(-6, 6) + Math.sin(this.tr) * rand(0, 15);
         G.shell(mx, my, ex, ey, 1100, () => { if (hit && t.alive) G.hitVehicle(t, this.x, this.y, w.pen * (1 - d / w.range * 0.15), w.dmg, this); else G.explode(ex, ey, { r: 3, dmg: 30 }, this, true); });
       } else {
-        const sc = 3 + d * 0.015 * (1 - acc);
+        const sc = t.aimed ? 0.8 + d * 0.004 : 3 + d * 0.015 * (1 - acc);
         const ex = t.x + gauss() * sc, ey = t.y + gauss() * sc;
         G.shell(mx, my, ex, ey, 700, () => G.explode(ex, ey, w.he, this));
       }
@@ -634,6 +666,8 @@ class Vehicle {
     if (t.kind === 'veh') {
       for (let i = 0; i < n; i++) G.round({ src: this, t, w, p: acc, at: i * cyc, mx, my, mz: bz });
       t.shake(0.4);
+    } else if (t.kind === 'pt') {
+      G.areaRounds(this, t, w, n, acc / Math.max(0.05, w.acc), this.team, { mx, my, mz: bz, cyc });
     } else {
       const live = t.live.filter(s => G.soldierVisible(s, this.team)); if (!live.length) return;
       const s0 = pick(live), self = this;

@@ -203,7 +203,7 @@ void soldierXf(inout vec3 p, inout vec3 n) {
   float ph = aA.x, mv = aA.y, rn = aA.z, aim = aA.w, cr = aB.x, pr = aB.y, de = aB.z, rc = aB.w;
   float idle = uTime*1.6 + aC.y*6.283;
   // gore: aC.w = mask bits + blood fraction. bits 1 L shin, 2 L leg, 4 R shin, 8 R leg, 16 head
-  float gm = floor(aC.w + 0.001); gStump_ = 0.;
+  float gm = floor(aC.w + 0.001); gStump_ = 0.; gm -= 128.*floor(gm/128.); gm -= 64.*step(64., gm); gm -= 32.*step(32., gm);
   float mH = step(16., gm); gm -= 16.*mH; float mRL = step(8., gm); gm -= 8.*mRL; float mRS = step(4., gm); gm -= 4.*mRS; float mLL = step(2., gm); gm -= 2.*mLL; float mLS = step(1., gm);
   if (gm + mH + mRL + mRS + mLL > 0.) {
     if ((bone == 4.0 && (mLS + mLL) > 0.) || (bone == 6.0 && (mRS + mRL) > 0.)) p = vec3(0.02, 0.5, bone == 4.0 ? 0.1 : -0.1);
@@ -262,15 +262,24 @@ vec3 partColor() {
   else if (part == 8.0) c = vec3(0.55, 0.03, 0.02);
   else if (part == 9.0) c = aK.y > 5.5 ? aHelm : hairCol_();
   else if (part == 10.0) c = vec3(0.1, 0.065, 0.038);
-  float bl = fract(aC.w), bm = 0.;
+  float bl = fract(aC.w), bm = 0., wk = 0.;
   if (bl > 0.01 && (part == 0.0 || part == 1.0 || part == 3.0 || part == 7.0)) {
     vec3 q = floor(position*vec3(7., 9., 7.));
     float nz = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719)) + aC.y*43.7)*43758.5453);
     float zone = 0.25 + 0.75*smoothstep(0.75, 1.1, position.y)*(1. - smoothstep(1.3, 1.5, position.y));
+    // where he was hit: the cloth soaks dark round the wound and the stain runs down from it
+    float site = floor(floor(aC.w + 0.001)/128.);
+    if (site > 0.5) {
+      vec3 wc = site < 1.5 ? vec3(0.04, 1.62, 0.) : site < 2.5 ? vec3(0.03, 1.47, 0.) : site < 3.5 ? vec3(0.07, 1.27, 0.04) : site < 4.5 ? vec3(0.07, 1.04, -0.02)
+        : site < 5.5 ? vec3(0.06, 1.22, 0.22) : site < 6.5 ? vec3(0.06, 1.22, -0.22) : site < 7.5 ? vec3(0.05, 0.64, 0.1) : site < 8.5 ? vec3(0.05, 0.64, -0.1) : vec3(0.05, 0.9, 0.);
+      vec3 dw = position - wc; dw.y = dw.y > 0. ? dw.y*1.6 : dw.y*0.45; float r2 = dot(dw, dw);
+      zone = 0.12 + 1.6*exp(-r2/(0.012 + bl*0.03)); wk = exp(-r2/0.006);
+      if (r2 < 0.0012 && part != 1.0) bm = 1.;
+    }
     float nz2 = fract(sin(dot(floor(position*vec3(2.5, 3., 2.5)), vec3(7.13, 157.1, 113.7)) + aC.y*17.)*24634.63);
-    bm = step(nz*0.6 + nz2*0.4, bl*zone*0.75)*0.92;
+    bm = max(bm, step(nz*0.6 + nz2*0.4, bl*zone*0.75)*0.92);
   }
-  vec3 bc = vec3(0.085, 0.006, 0.005);
+  vec3 bc = mix(vec3(0.085, 0.006, 0.005), vec3(0.34, 0.02, 0.012), clamp(wk*1.3, 0., 0.9)); // wet and bright at the wound, darker as it soaks out
   if (gStump_ > 0.5) { camo = 0.; c = vec3(0.32, 0.015, 0.012); bm = 0.; }
   float dk = 1. - aB.z*0.25;
   vCm = vec4(camo, shade*dk, bm, aC.y);

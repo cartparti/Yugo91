@@ -20,6 +20,7 @@ Object.assign(Game.prototype, {
         us.forEach((u, i) => { const o = (i - (us.length - 1) / 2) * (us.length > 1 ? 22 : 0); let m = c.m; if (m === 'reverse' && u.kind !== 'veh') m = 'move'; u.order(c.x + Math.cos(ang) * o, c.y + Math.sin(ang) * o, m); });
         return true;
       }
+      case 'afire': { if (!isFinite(c.x) || !isFinite(c.y)) return false; for (const u of us) if (u.fireAt) u.fireAt(+c.x, +c.y); return true; }
       case 'atk': { const e = this.unitById(c.e); if (!e || !e.alive) return false; for (const u of us) u.attack(e); return true; }
       case 'stop': for (const u of us) u.stop(); return true;
       case 'hold': for (const u of us) u.holdFire = !!c.on; return true;

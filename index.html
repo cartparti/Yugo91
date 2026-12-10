@@ -194,7 +194,7 @@ kbd{font:600 11px/1 "Barlow",sans-serif;background:rgba(255,255,255,.07);border:
 #toast{border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);background:linear-gradient(180deg,rgba(70,52,18,.95),rgba(40,30,12,.95));letter-spacing:.06em}
 #pausedtag{letter-spacing:.5em}
 /* linked battles and replays */
-body.linked #pause,body.linked [data-spd],body.linked #spdcyc,body.linked #pointbtn{display:none!important}
+body.linked #pause,body.linked [data-spd],body.linked #spdcyc,body.linked #pointbtn,body.linked #flybtn,body.replay #flybtn{display:none!important}
 body.replay #side,body.replay #orders,body.replay #drawer,body.replay #callbar,body.replay #deploy,body.replay #pointbtn,body.replay #pause,body.replay [data-spd],body.replay #spdcyc,body.replay #dztake{display:none!important}
 #stalltag{position:absolute;left:50%;top:70px;transform:translateX(-50%);font:700 13px/1 "Barlow",sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);padding:8px 16px;pointer-events:none;z-index:6}
 #rbar{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(860px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:8px 12px;z-index:7;background:rgba(14,15,12,.88);border:1px solid rgba(255,255,255,.1);font:600 13px "Barlow",sans-serif;color:#e8e2cf}
@@ -470,9 +470,13 @@ body.pmode #side,body.pmode #bottom,body.pmode #mini,body.pmode #sel,body.pmode 
 .pmammo{font-size:15px;color:var(--ink)}.pmammo b{color:var(--gold2);font-weight:700}.pmammo span{color:#cfc8b4}
 .pmnerve{position:relative;width:200px;height:6px;background:rgba(0,0,0,.5);border:1px solid var(--edge)}
 .pmnerve::after{content:"Nerve · " attr(data-l);position:absolute;left:206px;top:-5px;font-size:11px;white-space:nowrap;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
+body.drive .pmnerve::after{content:attr(data-l)}
 .pmnerve i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#c3513e,#e2b149 50%,#a6d67e);transition:width .3s}
 .pmhint{font-size:11.5px;color:#9d978a}
 .pmscope{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .08s;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 31vmin,rgba(0,0,0,.6) 32vmin,#000 33.5vmin),linear-gradient(#000,#000) 50% 50%/1.5px 62vmin no-repeat,linear-gradient(#000,#000) 50% 50%/62vmin 1.5px no-repeat}
+.pmzoom{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);translate:-50% 0;display:flex;gap:10px;align-items:center;pointer-events:auto;font:700 15px/1 "Barlow",sans-serif;color:#e9dcb8}
+.pmzoom button{width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(255,236,190,.35);background:rgba(18,18,15,.7);color:#e9dcb8;font-size:22px;touch-action:none}
+.pmscope:not(.on) .pmzoom{display:none}
 .pmscope::after{content:"";position:absolute;left:50%;top:50%;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:14px solid #111;translate:-50% 0}
 .pmx{position:absolute;left:0;top:0;margin:0;border:1.5px solid rgba(255,245,220,.85);border-radius:50%;translate:-50% -50%;display:none;box-shadow:0 0 0 1px rgba(0,0,0,.35);transition:width .06s,height .06s}
 .pmx::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px;background:#fff;border-radius:50%}
@@ -758,7 +762,8 @@ body.pmode #cv{cursor:none}
       <span><kbd>RMB</kbd> move · on enemy: attack</span>
       <span><kbd>Ctrl</kbd>+<kbd>RMB</kbd> or <kbd>F</kbd> fast move</span>
       <span><kbd>A</kbd> assault-move · <kbd>R</kbd> reverse (vehicles)</span>
-      <span><kbd>S</kbd> stop · <kbd>H</kbd> hold fire · <kbd>X</kbd> attack</span>
+      <span><kbd>S</kbd> stop · <kbd>H</kbd> hold fire · <kbd>X</kbd> attack (click ground to fire on it)</span>
+      <span><kbd>C</kbd> follow camera · <kbd>V</kbd> take point / drive vehicle</span>
       <span><kbd>Q</kbd> <kbd>E</kbd> rotate camera · wheel zoom</span>
       <span>Arrows, screen edge or middle-drag to pan</span>
       <span><kbd>Ctrl</kbd>+<kbd>1-9</kbd> group · <kbd>Tab</kbd> cycle · <kbd>P</kbd> pause</span>
@@ -811,7 +816,9 @@ body.pmode #cv{cursor:none}
       <button data-k="T" data-ord="dig" class="engb" title="Dig a fire trench (T) facing the enemy"><svg viewBox="0 0 20 20"><path d="M3 14h4l2 3h2l2-3h4M12 3l-4 9M7 5l5 2"/></svg>Dig in</button>
       <button data-k="B" data-ord="blow" class="engb" title="Blow a bridge (B): pick a bridge"><svg viewBox="0 0 20 20"><path d="M2 12h16M4 12v4M16 12v4M8 12l1-3 2 2 1-4"/><circle cx="10" cy="5" r="1.5"/></svg>Demolish</button>
       <button data-k="Q/E" id="rotbtn" title="Rotate camera (Q / E)"><svg viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-2-4.5M16 3v4h-4"/></svg>Rotate</button>
-      <button id="pointbtn" title="Take point: fight as one of the squad's men (V)"><svg viewBox="0 0 20 20"><circle cx="10" cy="6" r="3"/><path d="M4 18c0-4 3-7 6-7s6 3 6 7M10 11v7"/></svg>Point</button>
+      <button id="flybtn" hidden title="Fly the aircraft you called in (select nothing, then V)"><svg viewBox="0 0 20 20"><path d="M10 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg>Fly</button>
+      <button id="followbtn" title="Follow: the camera goes down among the men of the selected unit (C)"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="M2 10c2-4 5-6 8-6s6 2 8 6c-2 4-5 6-8 6s-6-2-8-6z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Follow</button>
+      <button id="pointbtn" title="Take control: fight as one of the squad's men, or drive and fight a selected vehicle (V)"><svg viewBox="0 0 20 20"><circle cx="10" cy="6" r="3"/><path d="M4 18c0-4 3-7 6-7s6 3 6 7M10 11v7"/></svg>Point</button>
       <button id="selall" title="Select all your units"><svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" stroke-dasharray="3 2"/><path d="M7 10h6M10 7v6"/></svg>All</button>
       <button id="selnone" title="Clear selection (Esc)"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg>Clear</button>
     </div>
@@ -835,7 +842,7 @@ body.pmode #cv{cursor:none}
 <div id="pm" hidden>
   <div class="pmv" id="pmvig"></div>
   <div class="pmhud"><div class="pmname" id="pmname"></div><div class="pmammo" id="pmammo"></div><div class="pmnerve"><i id="pmnerve"></i></div><div class="pmhint" id="pmhint"></div></div>
-  <div class="pmscope" id="pmscope"></div><div class="pmx" id="pmx"></div><div class="pmme" id="pmme"></div>
+  <div class="pmscope" id="pmscope"><div class="pmzoom"><button id="pmzout">−</button><span id="pmmag">4×</span><button id="pmzin">+</button></div></div><div class="pmx" id="pmx"></div><div class="pmme" id="pmme"></div>
   <div class="pmstick" id="pmstick"><i></i></div>
   <div class="pmbtns"><button id="pmfire">Fire</button><button id="pmads">Aim</button><button id="pmcrouch">Crouch</button><button id="pmnade">Grenade</button><button id="pmfollow">Hold</button><button id="pmexit">Command</button></div>
 </div>
@@ -906,6 +913,7 @@ body.pmode #cv{cursor:none}
 <script src="js/weather3d.js"></script>
 <script src="js/field3d.js"></script>
 <script src="js/viewmodel.js"></script>
+<script src="js/drive.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/pointman.js"></script>
 <script src="js/campaign.js"></script>
