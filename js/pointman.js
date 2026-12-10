@@ -58,6 +58,7 @@ class PointMan {
     if (k === 'r') this.reload();
     if (k === '2' && this.s.at && this.s.atAmmo > 0) { this.launcher = !this.launcher; this.ui.flashMsg(this.launcher ? this.s.at.name + ' ready' : this.s.w.name); }
     if (k === '1') this.launcher = false;
+    if (k === 'z') { this.fp = !this.fp; this.ui.flashMsg(this.fp ? 'First-person view' : 'Over-the-shoulder view'); }
     if (k === 'q') this.lookA -= 0.35; if (k === 'e') this.lookA += 0.35;
     if (k === 'p') this.ui.togglePause();
     if (k === ' ' && e) e.preventDefault();
@@ -123,17 +124,24 @@ class PointMan {
     // camera over his right shoulder, looking where he looks
     const SK = typeof SOLDIER_SCALE !== 'undefined' ? SOLDIER_SCALE / 1.35 : 1, ads = this.ads && !sprint, eyeH = (pose === 'prone' ? 0.55 : pose === 'crouch' ? 1.35 : 2.05) * SK;
     // hip: close over the right shoulder; aiming: his own eyes, looking down the rifle
-    const narrow = r.cv.clientWidth < r.cv.clientHeight, back = ads ? -0.3 : (narrow ? 3.9 : 3.3) * (this.zoomK || 1) * (0.35 + 0.65 * SK), shoulder = ads ? 0.08 : (narrow ? 0.62 : 1.0) * (0.4 + 0.6 * SK), gh = r.hAt(s.x, s.y);
+    // his own eyes when aiming, in first-person view (Z), or whenever he is inside a house
+    const inHouse = this.houseAt(s.x, s.y) >= 0, eyes = ads || this.fp || inHouse;
+    const narrow = r.cv.clientWidth < r.cv.clientHeight, back = eyes ? -0.3 : (narrow ? 3.9 : 3.3) * (this.zoomK || 1) * (0.35 + 0.65 * SK), shoulder = eyes ? 0.04 : (narrow ? 0.62 : 1.0) * (0.4 + 0.6 * SK), gh = r.standAt ? r.standAt(s.x, s.y) : r.hAt(s.x, s.y);
     const cp = Math.cos(this.lookP), dirX = fwx * cp, dirY = fwy * cp, dirZ = -Math.sin(this.lookP);
     let ex = s.x - fwx * back + rgx * shoulder, ey = s.y - fwy * back + rgy * shoulder;
-    let ez = gh + eyeH + (ads ? -0.05 : 0.4 + Math.sin(this.lookP) * back * 0.6);
+    let ez = gh + eyeH * (eyes ? 0.86 : 1) + (eyes ? -0.05 : 0.4 + Math.sin(this.lookP) * back * 0.6);
     ez = Math.max(ez, r.hAt(ex, ey) + 0.6); // never under a bank
+    // the camera stays on his side of a wall: inside a house it never backs out through the plaster or the ceiling,
+    // outside it never backs into someone else's house
+    const bid = this.houseAt(s.x, s.y), hz = gh + eyeH;
+    for (let t = 0.08; t <= 1.0001; t += 0.04) { const px = s.x + (ex - s.x) * t, py = s.y + (ey - s.y) * t; if (this.houseAt(px, py) !== bid || this.nearWall(px, py, bid)) { const k = Math.max(0, t - 0.06); ex = s.x + (ex - s.x) * k; ey = s.y + (ey - s.y) * k; ez = hz + (ez - hz) * k; break; } }
+    if (bid >= 0) { const fr = r.floors && r.floors.get(bid); if (fr && fr.ch) ez = Math.min(ez, fr.ch - 0.25); }
     const bob = s.moving ? Math.sin(this.swayT * (sprint ? 13 : 8.5)) * (sprint ? 0.07 : 0.035) : 0;
     const scoped = ads && (s.wk === 'm76' || s.wk === 'm48');
     let fov = (ads ? (scoped ? 16 : 40) : 62) / (this.zoomK || 1) * (1 - clamp(f / 400, 0, 0.12));
     const asp = r.cv.clientWidth / Math.max(1, r.cv.clientHeight);
     if (asp < 1.2) { const hf = fov * Math.PI / 180 * 1.25; fov = Math.min(95, 2 * Math.atan(Math.tan(hf / 2) / asp) * 180 / Math.PI); } // portrait: keep a useful width
-    r.fpv = { x: ex, y: ey, z: ez + bob, dx: dirX, dy: dirY, dz: dirZ, fov, cx: s.x + fwx * 40, cy: s.y + fwy * 40, self: !ads };
+    r.fpv = { x: ex, y: ey, z: ez + bob, dx: dirX, dy: dirY, dz: dirZ, fov, cx: s.x + fwx * 40, cy: s.y + fwy * 40, self: !eyes, bid };
     // aim: where the crosshair meets the ground (or the far end of his range if he looks at the sky)
     const W = r.cv.clientWidth, H = r.cv.clientHeight, cxS = W / 2, cyS = H * 0.5;
     const w = r.camera ? r.s2w(cxS, cyS) : null; let aimA = this.lookA, aimD = s.w.range;
@@ -227,6 +235,12 @@ class PointMan {
       if (next) { this.enter(next); } else { ui.flashMsg('The squad is gone.'); this.exit(); }
     }
   }
+  // the house whose walls enclose this point, or -1
+  houseAt(x, y) {
+    const m = this.g.map, i = m.idx(x, y); if (m.t[i] !== T.BUILDING) return -1; const b = m.buildings[m.bid[i]]; if (!b || b.dead) return -1;
+    const W = m.wallsOf(b); return x > W.x0 && x < W.x1 && y > W.y0 && y < W.y1 ? b.id : -1;
+  }
+  nearWall(x, y, bid) { if (bid < 0) return false; const W = this.g.map.wallsOf(this.g.map.buildings[bid]); return x < W.x0 + 0.35 || x > W.x1 - 0.35 || y < W.y0 + 0.35 || y > W.y1 - 0.35; }
   // a house wall stands between two points (he may pass through the doorway)
   wallBetween(x0, y0, x1, y1) {
     const m = this.g.map;
@@ -252,6 +266,6 @@ class PointMan {
     $('pmnerve').style.width = clamp(100 - s.fear, 2, 100) + '%'; const th = s.squad.th; let cw = '';
     if (th) { const m = coverVs(s.x, s.y, th.x, th.y), k = coverWord(m); cw = k === 'none' ? ' · Exposed' : ` · ${k} cover${COVER_SRC ? ': ' + COVER_SRC : ''}`; }
     $('pmnerve').parentElement.dataset.l = (s.fear > 70 ? 'Terrified' : s.fear > 40 ? 'Shaken' : 'Steady') + cw;
-    $('pmhint').textContent = this.ui.touch ? ('Left thumb: move · right thumb: look · ' + (this.sq.pmFollow ? 'squad following' : 'squad holding')) : `WASD move · mouse look (click to capture) · LMB fire · RMB aim · Shift sprint · C stance · G grenade · R reload · F ${this.sq.pmFollow ? 'hold' : 'follow'} · V command`;
+    $('pmhint').textContent = this.ui.touch ? ('Left thumb: move · right thumb: look · ' + (this.sq.pmFollow ? 'squad following' : 'squad holding')) : `WASD move · mouse look (click to capture) · LMB fire · RMB aim down the sights · Z first person · Shift sprint · C stance · G grenade · R reload · F ${this.sq.pmFollow ? 'hold' : 'follow'} · V command`;
   }
 }

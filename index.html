@@ -472,6 +472,8 @@ body.pmode #side,body.pmode #bottom,body.pmode #mini,body.pmode #sel,body.pmode 
 .pmnerve::after{content:"Nerve · " attr(data-l);position:absolute;left:206px;top:-5px;font-size:11px;white-space:nowrap;color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
 .pmnerve i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#c3513e,#e2b149 50%,#a6d67e);transition:width .3s}
 .pmhint{font-size:11.5px;color:#9d978a}
+.pmscope{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .08s;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 31vmin,rgba(0,0,0,.6) 32vmin,#000 33.5vmin),linear-gradient(#000,#000) 50% 50%/1.5px 62vmin no-repeat,linear-gradient(#000,#000) 50% 50%/62vmin 1.5px no-repeat}
+.pmscope::after{content:"";position:absolute;left:50%;top:50%;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:14px solid #111;translate:-50% 0}
 .pmx{position:absolute;left:0;top:0;margin:0;border:1.5px solid rgba(255,245,220,.85);border-radius:50%;translate:-50% -50%;display:none;box-shadow:0 0 0 1px rgba(0,0,0,.35);transition:width .06s,height .06s}
 .pmx::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px;background:#fff;border-radius:50%}
 .pmx.far{border-color:rgba(240,96,80,.8)}.pmx.lnch{border-style:dashed;border-color:var(--gold2)}
@@ -684,7 +686,7 @@ body.pmode #cv{cursor:none}
           <label class="cap">Insertion<span class="seg"><button data-ins="line" class="on" title="Start in position along your edge, as the battle has always opened">Standard</button><button data-ins="setpiece" title="Place your starting force anywhere in your zone before the battle">Set-piece</button><button data-ins="advance" title="March in from the road with 15% more command points">Advance</button><button data-ins="dawn" title="Start hidden in your zone at first light; the enemy starts unaware">Infiltrate</button></span></label>
           <label class="cap">Hour<span class="seg"><button data-hour="morning">Morning</button><button data-hour="noon" class="on">Afternoon</button><button data-hour="dusk">Dusk</button><button data-hour="night">Night</button></span></label>
           <label class="cap">Weather<span class="seg"><button data-wx="clear" class="on">Clear</button><button data-wx="rain">Rain</button><button data-wx="fog">Fog</button><button data-wx="snow">Snow</button><button data-wx="random" title="Let the sky decide">?</button></span></label>
-          <label class="cap">Map seed<span class="seedrow"><input id="seed" type="number" inputmode="numeric"><button class="dice" id="dice" aria-label="Random map">⚄</button></span></label>
+          <label class="cap" title="Every battle gets a new map. Type a number to fight on a map again.">Map number (new each battle)<span class="seedrow"><input id="seed" type="number" inputmode="numeric"><button class="dice" id="dice" aria-label="Random map">⚄</button></span></label>
         </div>
         <div class="forcebox">
           <div class="fhead"><span class="cap">Starting force</span><span class="seg"><button data-force="default" class="on">Standard issue</button><button data-force="custom">Pick my own</button></span><span class="fbudget" id="fbudget"></span></div>
@@ -833,7 +835,7 @@ body.pmode #cv{cursor:none}
 <div id="pm" hidden>
   <div class="pmv" id="pmvig"></div>
   <div class="pmhud"><div class="pmname" id="pmname"></div><div class="pmammo" id="pmammo"></div><div class="pmnerve"><i id="pmnerve"></i></div><div class="pmhint" id="pmhint"></div></div>
-  <div class="pmx" id="pmx"></div><div class="pmme" id="pmme"></div>
+  <div class="pmscope" id="pmscope"></div><div class="pmx" id="pmx"></div><div class="pmme" id="pmme"></div>
   <div class="pmstick" id="pmstick"><i></i></div>
   <div class="pmbtns"><button id="pmfire">Fire</button><button id="pmads">Aim</button><button id="pmcrouch">Crouch</button><button id="pmnade">Grenade</button><button id="pmfollow">Hold</button><button id="pmexit">Command</button></div>
 </div>
@@ -903,6 +905,7 @@ body.pmode #cv{cursor:none}
 <script src="js/air3d.js"></script>
 <script src="js/weather3d.js"></script>
 <script src="js/field3d.js"></script>
+<script src="js/viewmodel.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/pointman.js"></script>
 <script src="js/campaign.js"></script>

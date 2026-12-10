@@ -64,7 +64,7 @@ class Menu {
     this.seg('wx', this.opts.wx, v => { this.opts.wx = v; savePref('wx', v); });
     this.seg('force', this.opts.force, v => { this.opts.force = v; savePref('forcemode', v); this.renderForce(); });
     document.querySelectorAll('[data-fac]').forEach(b => b.addEventListener('click', () => this.renderForce()));
-    $('dice').addEventListener('click', () => { $('seed').value = Math.floor(Math.random() * 9000 + 1000); });
+    $('dice').addEventListener('click', () => { $('seed').value = Math.floor(Math.random() * 90000 + 10000); });
     this.insNote();
   }
   insNote() {
@@ -206,6 +206,8 @@ const CRAFT_HELP = `
 <p>Not every man who falls is dead. A man hit in the arm or leg, or in the body if he is lucky, lies wounded and bleeds out over a minute or two. Squads of five or more carry a medic, who runs out to the nearest wounded man and patches him up for the aid post. Every squad also looks after its own: if no medic is coming, one of his mates goes to him. A man lying in the open is first dragged into cover, then treated. A mate's field dressing saves him about half the time; otherwise it stops the bleeding for another minute or so while a medic gets there. A saved man does not count against your reserves, and in a campaign he comes back for the next battle.</p>
 <h4 class="cap">Buildings</h4>
 <p>Order a squad onto a house and the men go in through the front door and take the windows on the walls facing the enemy. The house opens up so you can see them inside. Walls stop rifle fire, but shells and tank guns bring houses down on the men inside. Playing Point Man, you can only enter or leave a house through its door.</p>
+<h4 class="cap">The ground</h4>
+<p>Every battle is fought over new country. The map number on the Skirmish page changes after each battle; the land drawn from it decides whether a river runs through, how hilly and wooded it is, where the roads go, and where the villages and hilltops worth holding lie. Type a number to fight over a map again, or share it with a friend for a linked battle.</p>
 <h4 class="cap">Spotting</h4>
 <p>Every man watches for himself, so a squad sees whatever any one of its men can see. A man in a wood or a wheat field is hard to spot until he moves or fires; once he opens fire, the man he is shooting at sees the flash and gives his position away. Enemies your men have spotted show through trees and walls in red, the way your own men show in blue. Both sides play by exactly the same rules: the side that keeps still in cover sees the other first, so move through open ground at a run and let one squad watch while another moves.</p>
 <h4 class="cap">Enemy artillery</h4>
@@ -238,4 +240,6 @@ const POINTMAN_HELP = `<p><b>Point Man</b> lets you take the rifle of one soldie
 <p><b>He is not a hero.</b> His nerve is your nerve. Under fire his aim sways and drifts, the edges of the screen close in, and near misses leave his ears ringing. Steady men and veterans hold their aim; nervous recruits shake. Keep your head down and his heart rate comes back.</p>
 <p><b>His squad takes its lead from him.</b> Where he goes they go, bounding from cover to cover around him. When he fires they open up on his target. If he holds steady under fire their morale holds; if he runs, they run.</p>
 <p><b>Controls.</b> The camera rides over his shoulder and your aim is the centre of the screen. PC: click the battlefield to capture the mouse, then the mouse looks and aims, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, left button fires, right button raises the sights (first person, scoped rifles zoom further), <kbd>Q</kbd><kbd>E</kbd> turn, <kbd>Shift</kbd> to sprint, <kbd>C</kbd> to crouch or go prone, <kbd>G</kbd> to throw a grenade, <kbd>F</kbd> to order the squad to follow or hold, <kbd>V</kbd> or <kbd>Esc</kbd> to step back to command. Phone: the left stick moves (push it all the way forward to sprint), drag anywhere on the right side to look, and the buttons fire, aim, crouch and throw. Aim lightly pulls onto an enemy near the crosshair.</p>
+<p><b>Down the sights.</b> Raising the rifle puts his eye behind the rear sight: line the front post up in the notch and the round goes there. His arms hold the rifle, follow it through a magazine change, take the recoil and sway with his breathing and his nerve, so the sights only sit still when he does. Sprinting he carries the rifle low across his chest. Through a telescopic sight you see the reticle.</p>
+<p><b>Inside a house</b> he sees it as it is: walls to the ceiling, the windows his squad fights from, the doorway he came in by. The view goes to his own eyes indoors so the camera never ends up outside the walls. Press <kbd>Z</kbd> to play in first person everywhere.</p>
 <p><b>When he falls</b> his file opens and control passes to the next man in the squad, if anyone is left.</p>`;

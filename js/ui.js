@@ -21,7 +21,7 @@ class UI {
     document.querySelectorAll('[data-fac]').forEach(b => b.addEventListener('click', () => { this.choice.faction = b.dataset.fac; document.querySelectorAll('[data-fac]').forEach(x => x.classList.toggle('on', x === b)); }));
     document.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { this.choice.diff = +b.dataset.diff; document.querySelectorAll('[data-diff]').forEach(x => x.classList.toggle('on', x === b)); }));
     document.querySelectorAll('[data-gfx]').forEach(b => { b.classList.toggle('on', b.dataset.gfx === this.choice.gfx); b.addEventListener('click', () => { this.choice.gfx = b.dataset.gfx; savePref('gfx', b.dataset.gfx); document.querySelectorAll('[data-gfx]').forEach(x => x.classList.toggle('on', x === b)); }); });
-    $('seed').value = Math.floor(Math.random() * 9000 + 1000);
+    $('seed').value = Math.floor(Math.random() * 90000 + 10000);
     document.querySelectorAll('[data-gore]').forEach(b => { b.classList.toggle('on', b.dataset.gore === this.choice.gore); b.addEventListener('click', () => { this.choice.gore = b.dataset.gore; savePref('gore', b.dataset.gore); document.querySelectorAll('[data-gore]').forEach(x => x.classList.toggle('on', x === b)); }); });
     $('go').addEventListener('click', () => this.start());
     $('again').addEventListener('click', () => this.quitToMenu());
@@ -57,7 +57,7 @@ class UI {
       document.body.classList.toggle('linked', this.drv.linked); document.body.classList.toggle('replay', !!rp);
       if (rp) { this.drv.startReplay(rp); this.game.reveal = true; this.speed = 1; this.replayUI(rp); }
       if (this.drv.linked) this.setSpeed(1);
-      if (!rp) this.game.log(this.drv.linked ? `Linked battle: you command the ${FACTIONS[this.game.playerFaction].short} on the ${this.me === 0 ? 'west' : 'east'} side. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.` : `Secure the villages along the river. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.`, this.me);
+      if (!rp) this.game.log(this.drv.linked ? `Linked battle: you command the ${FACTIONS[this.game.playerFaction].short} on the ${this.me === 0 ? 'west' : 'east'} side. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.` : `Secure the ${this.game.map.layout.river ? 'villages and the river crossings' : 'villages and the high ground'}. Hold more flags than the ${FACTIONS[this.game.aiFaction].short} to bleed their reserves.`, this.me);
       $('deploy').hidden = !this.game.deploy || !!rp; this.paused = false; $('pausedtag').hidden = true; $('pause').classList.remove('on');
       if (this.me === 1) { this.r.cam.x = this.game.map.W - 160; this.r.rotate(2); this.r.yaw = this.r.yawT; }
       if (rp && this.pendingSeek) { this.seekTo = this.pendingSeek; this.pendingSeek = 0; }
@@ -317,7 +317,8 @@ class UI {
     this.r = null; this.game = null; G = null; this.sel.clear(); this.dz = null; this.follow = null; this.order = null; this.artyMode = null; this.callUnit = null; this.callAir = null; this.callPt = null; this.camGo = null; $('callbar').hidden = true; $('log').innerHTML = ''; this.logEls = null; $('hud').classList.remove('calling', 'drawer-open');
     $('hud').hidden = true; $('end').hidden = true; $('deploy').hidden = true; $('dossier').hidden = true; $('help').hidden = true;
   }
-  quitToMenu() { const lo = this.lastOpts || {}; this.teardown(); $('start').hidden = false; this.menu.page(lo.pvp ? 'link' : lo.campaign ? 'campaign' : 'skirmish'); }
+  quitToMenu() { const lo = this.lastOpts || {}; this.teardown(); if (!lo.pvp) $('seed').value = Math.floor(Math.random() * 90000 + 10000); // a fresh map for the next battle
+    $('start').hidden = false; this.menu.page(lo.pvp ? 'link' : lo.campaign ? 'campaign' : 'skirmish'); }
   startLinked(opts, link) { this.pendingLink = link; this.start(opts); }
   startReplay(rec) { this.teardown(); this.replayRec = rec; this.lastOpts = null; this.start({ ...rec.opts }); this.lastOpts = rec.opts; }
   restart() { const o = this.lastOpts; this.teardown(); this.start(o); }

@@ -22,6 +22,13 @@ const TP = [
 const MOVE_IDX = { foot: 0, wheel: 1, track: 2 };
 const BUILDING_H = 8, TREE_H = 13;
 
+// where two road segments cross, if they do
+function segX(a, b, c, d) {
+  const r0 = b[0] - a[0], r1 = b[1] - a[1], s0 = d[0] - c[0], s1 = d[1] - c[1], den = r0 * s1 - r1 * s0; if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * s1 - (c[1] - a[1]) * s0) / den, u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + r0 * t, a[1] + r1 * t] : null;
+}
+function shuffleR(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(RNG() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 class GameMap {
   constructor(seed, W = 1400, H = 900) {
     this.seed = seed; this.W = W; this.H = H;
@@ -41,27 +48,37 @@ class GameMap {
   typeAt(x, y) { return this.t[this.idx(x, y)]; }
   heightAt(x, y) { return this.h[this.idx(x, y)]; }
   inside(x, y) { return x >= 0 && y >= 0 && x < this.W && y < this.H; }
-  riverX(y) { return this.W * 0.5 + 85 * Math.sin(y / 165 + this.seed % 7) + 60 * (this.noise(y / 260, 3.3) - 0.5); }
+  riverX(y) { const R = this.layout && this.layout.river; if (!R) return -5000; return R.x0 + R.a1 * Math.sin(y / R.f1 + R.ph) + R.a2 * (this.noise(y / 260, 3.3) - 0.5); }
 
+  // every battle gets its own countryside, drawn from the seed: with or without a river, flat farmland or
+  // wooded hills, one main road or a crossroads, villages and hilltops wherever the land puts them
   generate() {
     const { gw, gh, W, H } = this;
     RNG = mulberry32(this.seed);
     this.noise = makeNoise(this.seed);
     const n2 = makeNoise(this.seed + 11), n3 = makeNoise(this.seed + 23);
+    const L = this.layout = {
+      river: RNG() < 0.78 ? { x0: W * rand(0.36, 0.64), a1: rand(30, 110), f1: rand(110, 260), ph: rand(0, TAU), a2: rand(20, 90) } : null,
+      hAmp: rand(16, 52), hScale: rand(260, 480), forest: rand(0.58, 0.74), fScale: rand(170, 340), fields: randi(140, 320), hedge: rand(0.25, 0.55),
+      mix: [rand(0.2, 0.45), rand(0.1, 0.3), rand(0.05, 0.3), rand(0.05, 0.25), rand(0.03, 0.15)]
+    };
+    const lumps = []; for (let i = randi(0, 3); i > 0; i--) lumps.push({ x: rand(W * 0.15, W * 0.85), y: rand(H * 0.15, H * 0.85), r: rand(90, 200), h: rand(12, 32) });
     // heights
     for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
       const x = cx * CS + 2.5, y = cy * CS + 2.5, i = cy * gw + cx;
-      let h = this.noise.fbm(x / 380, y / 380, 4) * 34 + n3.fbm(x / 90, y / 90, 2) * 2;
+      let h = this.noise.fbm(x / L.hScale, y / L.hScale, 4) * L.hAmp + n3.fbm(x / 90, y / 90, 2) * 2;
+      for (const l of lumps) { const d2 = ((x - l.x) ** 2 + (y - l.y) ** 2) / (l.r * l.r); if (d2 < 9) h += l.h * Math.exp(-d2); }
       const dx = Math.abs(x - this.riverX(y));
       h = lerp(h * 0.25, h, smooth(10, 170, dx));
       this.h[i] = h;
       this.t[i] = dx < 9 ? T.WATER : T.GRASS;
     }
-    // field patchwork (voronoi)
+    // field patchwork (voronoi), its mix of crops different on every map
+    const kinds = [T.GRASS, T.FIELD, T.WHEAT, T.PLOUGH, T.ORCHARD], mixSum = L.mix.reduce((a, b) => a + b, 0);
     const seeds = [];
-    for (let i = 0; i < 230; i++) {
-      const r = RNG();
-      seeds.push({ x: rand(0, W), y: rand(0, H), t: r < 0.32 ? T.GRASS : r < 0.55 ? T.FIELD : r < 0.73 ? T.WHEAT : r < 0.88 ? T.PLOUGH : T.ORCHARD, d: RNG() < 0.5 ? 0 : 1, hedge: RNG() });
+    for (let i = 0; i < L.fields; i++) {
+      let r = RNG() * mixSum, k = 0; while (k < 4 && r > L.mix[k]) { r -= L.mix[k]; k++; }
+      seeds.push({ x: rand(0, W), y: rand(0, H), t: kinds[k], d: RNG() < 0.5 ? 0 : 1, hedge: RNG() });
     }
     const owner = new Int16Array(gw * gh);
     for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
@@ -73,58 +90,107 @@ class GameMap {
       const i = cy * gw + cx; if (this.t[i] === T.WATER) continue;
       const s = seeds[owner[i]]; this.t[i] = s.t; this.fieldDir[i] = s.d;
       const o2 = owner[i + 1] !== owner[i] ? owner[i + 1] : owner[i + gw] !== owner[i] ? owner[i + gw] : -1;
-      if (o2 >= 0 && (s.hedge + seeds[o2].hedge) % 1 < 0.42) this.t[i] = T.HEDGE;
+      if (o2 >= 0 && (s.hedge + seeds[o2].hedge) % 1 < L.hedge) this.t[i] = T.HEDGE;
     }
     // forests
     for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
       const i = cy * gw + cx; if (this.t[i] === T.WATER) continue;
       const x = cx * CS, y = cy * CS;
-      const f = n2.fbm(x / 260, y / 260, 4) + this.h[i] / 140;
-      if (f > 0.66) this.t[i] = T.FOREST;
-      // riverside willows
-      const dx = Math.abs(x - this.riverX(y));
+      const f = n2.fbm(x / L.fScale, y / L.fScale, 4) + this.h[i] / 140;
+      if (f > L.forest) this.t[i] = T.FOREST;
+      const dx = Math.abs(x - this.riverX(y)); // riverside willows
       if (dx > 9 && dx < 20 && n3(x / 40, y / 40) > 0.55) this.t[i] = T.FOREST;
     }
-    // roads
-    const rx = y => this.riverX(y);
-    const yA = H * 0.56, yB = H * 0.2;
-    const mainRoad = []; for (let x = -10; x <= W + 10; x += 20) mainRoad.push([x, yA + 45 * Math.sin(x / 230 + 1) + 20 * Math.sin(x / 90)]);
-    const north = []; for (let x = -10; x <= W + 10; x += 20) north.push([x, yB + 50 * Math.sin(x / 300 + 2)]);
-    const vx = rx(yA);
-    const ns = []; for (let y = -10; y <= H + 10; y += 20) ns.push([vx + 60 + 70 * Math.sin(y / 210), y]);
-    const track1 = []; for (let t = 0; t <= 1.0001; t += 0.05) track1.push([lerp(W * 0.18, W * 0.3, t) + 30 * Math.sin(t * 6), lerp(yB + 20, H - 10, t)]);
-    const track2 = []; for (let t = 0; t <= 1.0001; t += 0.05) track2.push([lerp(W * 0.82, W * 0.72, t) + 30 * Math.sin(t * 5), lerp(10, yA + 30, t)]);
-    const track3 = []; for (let t = 0; t <= 1.0001; t += 0.05) track3.push([lerp(W * 0.76, W * 0.97, t), lerp(yA + 20, H * 0.86, t) + 25 * Math.sin(t * 7)]);
-    this.roads = [{ pts: mainRoad, w: 7, kind: 'asphalt' }, { pts: north, w: 5, kind: 'asphalt' }, { pts: ns, w: 5, kind: 'asphalt' }, { pts: track1, w: 4, kind: 'dirt' }, { pts: track2, w: 4, kind: 'dirt' }, { pts: track3, w: 4, kind: 'dirt' }];
-    for (const r of this.roads) this.rasterRoad(r);
-    // villages
-    const main = { x: vx + 15, y: yA, r: 150, name: 'Dobrovac', main: true };
-    const nb = { x: rx(yB), y: yB, r: 85, name: 'Kosmač Bridge' };
-    const sw = { x: track1[13][0], y: track1[13][1], r: 80, name: 'Ravni Do' };
-    const ne = { x: W * 0.8, y: yA + 45 * Math.sin(W * 0.8 / 230 + 1) + 20 * Math.sin(W * 0.8 / 90), r: 75, name: 'Gornja Selo' };
-    const se = { x: track3[11][0], y: track3[11][1], r: 70, name: 'Podgrad Farm' };
-    const nw = { x: W * 0.17, y: north[Math.round(W * 0.17 / 20)][1], r: 65, name: 'Lipa' };
-    this.villages = [main, nb, sw, ne, se, nw];
-    for (const v of this.villages) this.buildVillage(v);
-    // church
-    this.placeBuilding(main.x - 40, main.y - 32, 4, 6, 'church');
-    // farm barns
-    this.placeBuilding(se.x + 20, se.y - 30, 6, 3, 'barn');
-    this.placeBuilding(se.x - 30, se.y + 20, 3, 7, 'barn');
-    this.placeBuilding(sw.x + 25, sw.y + 25, 7, 3, 'barn');
-    // scattered houses
-    for (let i = 0; i < 26; i++) { const r = pick(this.roads); const p = pick(r.pts); this.tryHouseNear(p[0], p[1], RNG() < 0.5 ? 1 : -1, 0, 1); }
-    // hilltop flag in the centre band, away from villages
-    let best = -1e9, bx = W / 2, by = H * 0.8;
-    for (let cy = 20; cy < gh - 20; cy += 2) for (let cx = Math.floor(gw * 0.4); cx < gw * 0.6; cx += 2) {
-      const i = cy * gw + cx, x = cx * CS, y = cy * CS;
-      if (this.t[i] === T.WATER || this.t[i] === T.BUILDING || this.t[i] === T.BRIDGE) continue;
-      const far = Math.min(...this.villages.map(v => dist(v.x, v.y, x, y)));
-      const s2 = this.h[i] - (far < 170 ? 100 : 0);
-      if (s2 > best) { best = s2; bx = x; by = y; }
+    // ---- roads: one to three running across the front, perhaps a road or two north to south, and farm tracks ----
+    const roads = [], R = L.river, nearRiver = (x, y, m) => R && Math.abs(x - this.riverX(y)) < m;
+    const ys = [];
+    for (let k = 0, n = randi(1, 3); k < n; k++) {
+      let y0 = 0; for (let t = 0; t < 40; t++) { y0 = rand(H * 0.14, H * 0.86); if (ys.every(u => Math.abs(u - y0) > 170)) break; } ys.push(y0);
+      const a = rand(15, 60), f = rand(140, 320), ph = rand(0, TAU), a2 = rand(5, 22), f2 = rand(60, 110), pts = [];
+      for (let x = -10; x <= W + 10; x += 20) pts.push([x, clamp(y0 + a * Math.sin(x / f + ph) + a2 * Math.sin(x / f2), 20, H - 20)]);
+      roads.push({ pts, w: k === 0 ? 7 : 5, kind: k === 0 || RNG() < 0.6 ? 'asphalt' : 'dirt' });
     }
-    this.flags = [main, nb, sw, ne, se, nw].map(v => ({ name: v.name, x: v.x, y: v.y }));
-    this.flags.push({ name: 'Hill 214', x: bx, y: by, hill: true });
+    const xs = [];
+    for (let k = 0, n = randi(0, 2); k < n; k++) for (let t = 0; t < 25; t++) {
+      const x0 = rand(W * 0.14, W * 0.86), a = rand(20, 70), f = rand(160, 300), ph = rand(0, TAU), pts = [];
+      for (let y = -10; y <= H + 10; y += 20) pts.push([clamp(x0 + a * Math.sin(y / f + ph), 20, W - 20), y]);
+      if (xs.some(u => Math.abs(u - x0) < 220) || pts.some(p => nearRiver(p[0], p[1], 40))) continue;
+      xs.push(x0); roads.push({ pts, w: RNG() < 0.5 ? 5 : 4, kind: RNG() < 0.5 ? 'asphalt' : 'dirt' }); break;
+    }
+    const nearRoad = (x, y, m, skip) => { for (const r of roads) { if (r === skip) continue; for (const p of r.pts) if (Math.abs(p[0] - x) < m && Math.abs(p[1] - y) < m) return true; } return false; };
+    const track = (x, y, a, len, stopAtRoad) => {
+      const pts = [[x, y]]; let s = 0;
+      while (s < len) { a += rand(-0.22, 0.22); x += Math.cos(a) * 20; y += Math.sin(a) * 20; s += 20;
+        if (x < -10 || y < -10 || x > W + 10 || y > H + 10 || nearRiver(x, y, 18)) break;
+        pts.push([x, y]); if (stopAtRoad && s > 60 && nearRoad(x, y, 10)) break; }
+      return pts;
+    };
+    for (let k = 0, n = randi(2, 4); k < n; k++) {
+      const base = pick(roads), i = randi(2, base.pts.length - 3), p = base.pts[i], q = base.pts[i + 1], ra = Math.atan2(q[1] - p[1], q[0] - p[0]);
+      const pts = track(p[0], p[1], ra + (RNG() < 0.5 ? 1 : -1) * rand(0.9, 2.2), rand(220, 560), true);
+      if (pts.length > 4) roads.push({ pts, w: 4, kind: 'dirt' });
+    }
+    // ---- where villages grow: crossroads first, then beside a bridge, then anywhere on a road ----
+    const cands = [], okSpot = (x, y) => x > 185 && x < W - 185 && y > H * 0.1 && y < H * 0.9 && !nearRiver(x, y, 30);
+    for (const r of roads) r.pts.forEach((p, i) => { if (i % 3 === 0 && okSpot(p[0], p[1])) cands.push({ x: p[0], y: p[1], s: 0 }); });
+    for (let a = 0; a < roads.length; a++) for (let b = a + 1; b < roads.length; b++) {
+      const A = roads[a].pts, B = roads[b].pts;
+      for (let i = 0; i < A.length - 1; i++) for (let j = 0; j < B.length - 1; j++) { const X = segX(A[i], A[i + 1], B[j], B[j + 1]); if (X && okSpot(X[0], X[1])) cands.push({ x: X[0], y: X[1], s: 2 }); }
+    }
+    if (R) for (const r of roads) for (let i = 0; i < r.pts.length - 1; i++) {
+      const [x0, y0] = r.pts[i], [x1, y1] = r.pts[i + 1], f0 = x0 - this.riverX(y0), f1 = x1 - this.riverX(y1);
+      if (Math.sign(f0) === Math.sign(f1)) continue;
+      const k = Math.min(r.pts.length - 1, Math.max(0, i + (RNG() < 0.5 ? -2 : 3))), p = r.pts[k];
+      if (okSpot(p[0], p[1])) cands.push({ x: p[0], y: p[1], s: 1.6, bridge: true });
+    }
+    const names = shuffleR(['Dobrovac', 'Lipa', 'Ravni Do', 'Gornje Selo', 'Podgrad', 'Kosmač', 'Brezovica', 'Vranje Polje', 'Stari Gaj', 'Krnjevo', 'Mala Rijeka', 'Bukovica', 'Hrastovac', 'Topolje', 'Klenovac', 'Lisičje Polje', 'Vrbovec', 'Javorje', 'Grabovac', 'Orahovo', 'Kamenica', 'Jablanica', 'Brestovo', 'Bijelo Brdo', 'Sušica', 'Zelengora', 'Ponikve', 'Dubrava']);
+    const nv = randi(5, 6), slots = [0.16, 0.28, 0.4, 0.5, 0.6, 0.72, 0.84].map(f => f * W), hillSlots = new Set();
+    while (hillSlots.size < 7 - nv) hillSlots.add(randi(1, 5));
+    const vill = [];
+    slots.forEach((sx, si) => {
+      if (hillSlots.has(si)) return;
+      let best = null, bs = -1e9;
+      for (const c of cands) { if (Math.abs(c.x - sx) > 75 || vill.some(v => dist(v.x, v.y, c.x, c.y) < 175)) continue; const sc = c.s + RNG() - Math.abs(c.x - sx) / 170; if (sc > bs) { bs = sc; best = c; } }
+      if (!best) { for (let t = 0; t < 40 && !best; t++) { const x = sx + rand(-55, 55), y = rand(H * 0.15, H * 0.85); if (okSpot(x, y) && !vill.some(v => dist(v.x, v.y, x, y) < 175)) best = { x, y, s: -1, lone: true }; } }
+      if (best) vill.push({ x: best.x, y: best.y, s: best.s, bridge: best.bridge, lone: best.lone });
+    });
+    // a village off the roads gets a track out to the nearest one
+    for (const v of vill) if (v.lone) {
+      let bp = null, bd = 1e9; for (const r of roads) for (const p of r.pts) { const d = dist(p[0], p[1], v.x, v.y); if (d < bd && !nearRiver((p[0] + v.x) / 2, (p[1] + v.y) / 2, 25)) { bd = d; bp = p; } }
+      if (bp) { const pts = track(v.x, v.y, Math.atan2(bp[1] - v.y, bp[0] - v.x), bd + 40, true); roads.push({ pts, w: 4, kind: 'dirt' }); }
+    }
+    // the biggest place: the best-connected one near the middle
+    let main = vill[0]; for (const v of vill) if (v.s - Math.abs(v.x - W / 2) / 300 > main.s - Math.abs(main.x - W / 2) / 300) main = v;
+    let ni = 0; const farms = shuffleR(vill.filter(v => v !== main && !v.bridge)).slice(0, randi(0, 2));
+    for (const v of vill) {
+      const nm = names[ni++ % names.length];
+      if (v === main) { v.main = true; v.r = 150; v.name = nm; }
+      else if (v.bridge) { v.r = rand(70, 95); v.name = nm + ' Bridge'; }
+      else if (farms.includes(v)) { v.r = rand(55, 70); v.name = nm + ' Farm'; v.farm = true; }
+      else { v.r = rand(60, 95); v.name = nm; }
+    }
+    this.roads = roads;
+    for (const r of this.roads) this.rasterRoad(r);
+    this.villages = vill;
+    for (const v of vill) this.buildVillage(v);
+    // a church in the main village, barns on the farms
+    for (let t = 0; t < 12; t++) { const a = rand(0, TAU), d = rand(25, 60); if (this.placeBuilding(main.x + Math.cos(a) * d, main.y + Math.sin(a) * d, 4, 6, 'church')) break; }
+    for (const v of vill) if (v.farm || RNG() < 0.25) for (let k = 0, n = v.farm ? 2 : 1; k < n; k++) for (let t = 0; t < 8; t++) { const a = rand(0, TAU), d = rand(18, 40), wd = RNG() < 0.5; if (this.placeBuilding(v.x + Math.cos(a) * d, v.y + Math.sin(a) * d, wd ? 6 : 3, wd ? 3 : 6, 'barn')) break; }
+    // scattered houses
+    for (let i = 0, n = randi(14, 34); i < n; i++) { const r = pick(this.roads); const p = pick(r.pts); this.tryHouseNear(p[0], p[1], RNG() < 0.5 ? 1 : -1, 0, 1); }
+    // hilltops fill the slots without a village
+    this.flags = vill.map(v => ({ name: v.name, x: v.x, y: v.y }));
+    for (const si of hillSlots) {
+      const sx = slots[si]; let best = -1e9, bx = sx, by = H / 2;
+      for (let cy = 20; cy < gh - 20; cy += 2) for (let cx = Math.floor((sx - 70) / CS); cx < (sx + 70) / CS; cx += 2) {
+        const i = cy * gw + cx, x = cx * CS, y = cy * CS; if (cx < 2 || cx >= gw - 2) continue;
+        if (this.t[i] === T.WATER || this.t[i] === T.BUILDING || this.t[i] === T.BRIDGE) continue;
+        const far = Math.min(...this.flags.map(f => dist(f.x, f.y, x, y)));
+        const s2 = this.h[i] - (far < 170 ? 100 : 0);
+        if (s2 > best) { best = s2; bx = x; by = y; }
+      }
+      this.flags.push({ name: 'Hill ' + Math.round(150 + this.heightAt(bx, by) * 2.6), x: bx, y: by, hill: true });
+    }
     this.flags.sort((a, b) => a.x - b.x);
     this.flags.forEach((f, i) => { f.letter = 'ABCDEFG'[i]; f.owner = -1; f.prog = 0; });
     RNG = Math.random;

@@ -328,16 +328,21 @@ Object.assign(Renderer.prototype, {
     if (!this.roofOff) this.roofOff = new Set();
     for (const id of this.roofOff) if (!occ.has(id)) { this.setRoof(id, true); this.roofOff.delete(id); }
     for (const id of occ) if (!this.roofOff.has(id)) { this.setRoof(id, false); this.roofOff.add(id); }
+    for (const id of this.roofOff) { const u = this.bMeshes[id] && this.bMeshes[id].userData; if (u && u.mode !== !!(this.fpv && this.fpv.bid === id)) this.setRoof(id, false); }
   },
   setRoof(id, vis) {
     const grp = this.bMeshes && this.bMeshes[id]; if (!grp || !grp.userData) return; const u = grp.userData, b = this.m.buildings[id];
     if (!vis && b && !b.dead && u.gy !== undefined) { // cutaway: floor, low walls, the doorway, a room or two
+      // playing Point Man inside it, the house closes around him instead: full walls, windows, a ceiling
+      const full = !!(this.fpv && this.fpv.bid === id); u.mode = full;
       if (!u.inside) u.inside = this.makeInterior(b, u, grp);
-      u.hidden = []; for (const ch of grp.children) if (ch !== u.inside && ch.visible) { ch.visible = false; u.hidden.push(ch); }
-      u.inside.visible = true; (this.floors || (this.floors = new Map())).set(id, u.floorRect); return;
+      if (full && !u.insideFull) u.insideFull = this.makeInterior(b, u, grp, true);
+      const show = full ? u.insideFull : u.inside;
+      if (!u.hidden) { u.hidden = []; for (const ch of grp.children) if (ch !== u.inside && ch !== u.insideFull && ch.visible) { ch.visible = false; u.hidden.push(ch); } }
+      u.inside.visible = !full; if (u.insideFull) u.insideFull.visible = full; (this.floors || (this.floors = new Map())).set(id, u.floorRect); return;
     }
     if (u.hidden) { for (const ch of u.hidden) ch.visible = true; u.hidden = null; }
-    if (u.inside) u.inside.visible = false; if (this.floors) this.floors.delete(id);
+    if (u.inside) u.inside.visible = false; if (u.insideFull) u.insideFull.visible = false; if (this.floors) this.floors.delete(id);
     if (u.roof) u.roof.visible = vis; if (u.chim) u.chim.visible = vis;
   },
   // ground height for a man: the floorboards when he is inside an opened-up house
@@ -345,7 +350,8 @@ Object.assign(Renderer.prototype, {
     if (this.floors && this.floors.size) for (const f of this.floors.values()) if (x > f.x0 && x < f.x1 && y > f.y0 && y < f.y1) return f.fy;
     return this.hAt(x, y);
   },
-  makeInterior(b, u, grp) {
+  makeInterior(b, u, grp, full) {
+    if (full) return this.makeInteriorFull(b, u, grp);
     const m = this.g.map, W = m.wallsOf(b), dr = m.doorOf(b), g = new THREE.Group(), H = 1.05, TW = 0.28;
     const cx = (W.x0 + W.x1) / 2, cz = (W.y0 + W.y1) / 2, w = W.x1 - W.x0, d = W.y1 - W.y0;
     let top = -1e9; for (const [x, z] of [[W.x0, W.y0], [W.x1, W.y0], [W.x0, W.y1], [W.x1, W.y1], [cx, cz]]) top = Math.max(top, this.hAt(x, z));
@@ -379,6 +385,68 @@ Object.assign(Renderer.prototype, {
       for (let k = 0; k < Math.floor(d / 1.6) - 2; k++) for (const s of [-1, 1]) box(w * 0.32, 0.45, 0.4, cx + s * w * 0.22, fy + 0.23, W.y0 + 2 + k * 1.6, furnM);
     } else {
       for (let k = 0; k < 4; k++) box(1.1, 0.55, 0.55, W.x0 + 1 + (k % 2) * 1.2, fy + 0.28 + Math.floor(k / 2) * 0.55, W.y1 - 1, mat('#b59a52'));
+    }
+    g.visible = false; grp.add(g); return g;
+  },
+  // the house as the man inside it sees it: plastered walls to the ceiling, window openings where the riflemen stand,
+  // the doorway, beams overhead, and what the family left behind
+  makeInteriorFull(b, u, grp) {
+    const m = this.g.map, W = m.wallsOf(b), dr = m.doorOf(b), g = new THREE.Group(), TW = 0.3;
+    const cx = (W.x0 + W.x1) / 2, cz = (W.y0 + W.y1) / 2, w = W.x1 - W.x0, d = W.y1 - W.y0, fr = u.floorRect, fy = fr.fy, low = u.gy - 0.6;
+    const church = b.kind === 'church', barn = b.kind === 'barn';
+    const ceil = church ? u.gy + u.wallH - 0.3 : barn ? u.gy + u.wallH - 0.2 : Math.max(fy + 2.55, u.gy + 2.75); fr.ch = ceil;
+    const plaster = { brick: '#d9cfbb', wood: '#6b5641', church: '#e8e2d4' }[u.kind] || '#e0d6bf';
+    const mat = (c, e) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, emissive: new THREE.Color(c).multiplyScalar(e === undefined ? 0.16 : e) });
+    const wallM = mat(plaster), dadoM = mat(barn ? '#5a4a38' : '#8a7a5e'), floorM = mat(barn ? '#6a5a44' : church ? '#8f897d' : '#6f4f36', 0.1), ceilM = mat(barn ? '#4d3f30' : '#ece6d6'), beamM = mat('#5a4630', 0.1), frameM = mat('#4b3a28', 0.08), furnM = mat('#5b4330', 0.1), clothM = mat('#7b6a4a', 0.1);
+    const box = (bw, bh, bd, x, y, z, M) => { if (bw <= 0.01 || bh <= 0.01 || bd <= 0.01) return; const ms = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), M); ms.position.set(x, y, z); ms.castShadow = ms.receiveShadow = true; g.add(ms); return ms; };
+    box(w + TW, fy - low, d + TW, cx, (fy + low) / 2, cz, floorM);
+    // windows sit where postsOf puts the riflemen: every 2.3 m along each wall, none at the door
+    const win = church ? { w: 1.1, y0: 1.4, y1: 3.4 } : barn ? { w: 0.8, y0: 1.5, y1: 2.1 } : { w: 1.0, y0: 0.95, y1: 2.05 };
+    const wall = (side) => {
+      const hor = side === 'n' || side === 's', L = hor ? w : d, z0 = side === 'n' ? W.y0 : side === 's' ? W.y1 : W.x0, x0 = side === 'w' ? W.x0 : W.x1;
+      const ops = [];
+      let k = 0; for (let t = 1.2; t <= L - 1.2 + 1e-6; t += 2.3, k++) { const px = hor ? W.x0 + t : x0, py = hor ? z0 : W.y0 + t; if (Math.hypot(px - dr.x, py - dr.y) < 1.2 || (barn && k % 2)) continue; ops.push({ c: t, ...win }); }
+      if (dr.side === side) ops.push({ c: hor ? dr.x - W.x0 : dr.y - W.y0, w: 1.2, y0: 0, y1: 2.1, door: true });
+      ops.sort((a, c) => a.c - c.c);
+      const piece = (a, c, y0, y1) => { const mid = (a + c) / 2, hh = y1 - y0; if (c - a < 0.02 || hh < 0.02) return;
+        if (hor) box(c - a, hh, TW, W.x0 + mid, y0 + hh / 2, z0, wallM); else box(TW, hh, c - a, x0, y0 + hh / 2, W.y0 + mid, wallM); };
+      let at = -TW / 2;
+      for (const o of ops) { const a = o.c - o.w / 2, c = o.c + o.w / 2; piece(at, a, low, ceil); piece(a, c, low, fy + o.y0); piece(a, c, fy + o.y1, ceil); at = c;
+        // frame and sill: the window as a man crouching at it sees it
+        const fx = (t, ww, hh, y) => hor ? box(ww, hh, TW + 0.06, W.x0 + t, y, z0, frameM) : box(TW + 0.06, hh, ww, x0, y, W.y0 + t, frameM);
+        fx(a + 0.03, 0.06, o.y1 - o.y0, fy + (o.y0 + o.y1) / 2); fx(c - 0.03, 0.06, o.y1 - o.y0, fy + (o.y0 + o.y1) / 2); fx(o.c, o.w, 0.07, fy + o.y1);
+        if (!o.door) { const n = side === 'n' || side === 'w' ? 1 : -1; hor ? box(o.w + 0.1, 0.05, TW + 0.18, W.x0 + o.c, fy + o.y0, z0 + n * 0.06, frameM) : box(TW + 0.18, 0.05, o.w + 0.1, x0 + n * 0.06, fy + o.y0, W.y0 + o.c, frameM);
+          if (!church) { const sh = Math.random() < 0.5; if (sh) hor ? box(0.05, o.y1 - o.y0, 0.45, W.x0 + a - 0.02, fy + (o.y0 + o.y1) / 2, z0 + n * 0.35, frameM) : box(0.45, o.y1 - o.y0, 0.05, x0 + n * 0.35, fy + (o.y0 + o.y1) / 2, W.y0 + a - 0.02, frameM); } } }
+      piece(at, L + TW / 2, low, ceil);
+      // a darker band along the bottom of the plaster, as village houses have
+      if (!barn && !church) { const n = side === 'n' || side === 'w' ? 1 : -1, segs = []; let s0 = 0; for (const o of ops.filter(o => o.door)) { segs.push([s0, o.c - o.w / 2]); s0 = o.c + o.w / 2; } segs.push([s0, L]);
+        for (const [a, c] of segs) if (c - a > 0.05) hor ? box(c - a, 0.9, 0.02, W.x0 + (a + c) / 2, fy + 0.45, z0 + n * (TW / 2 + 0.011), dadoM) : box(0.02, 0.9, c - a, x0 + n * (TW / 2 + 0.011), fy + 0.45, W.y0 + (a + c) / 2, dadoM); }
+    };
+    for (const sd of ['n', 's', 'w', 'e']) wall(sd);
+    // ceiling and beams
+    box(w + TW, 0.14, d + TW, cx, ceil + 0.07, cz, ceilM);
+    const along = w >= d; for (let t = 0.9; t < (along ? w : d) - 0.5; t += 1.25) along ? box(0.16, 0.2, d, W.x0 + t, ceil - 0.1, cz, beamM) : box(w, 0.2, 0.16, cx, ceil - 0.1, W.y0 + t, beamM);
+    // an inner wall with a doorway
+    if (b.kind === 'house' && Math.max(w, d) > 7) {
+      const pM = mat('#d6ccb3'), at = along ? W.x0 + w * 0.45 : W.y0 + d * 0.45, L = along ? d : w, gap = L * 0.5;
+      const pp = (a, c, y0, y1) => { const hh = y1 - y0, mid = (a + c) / 2; if (c - a < 0.02) return; along ? box(0.14, hh, c - a, at, y0 + hh / 2, W.y0 + mid, pM) : box(c - a, hh, 0.14, W.x0 + mid, y0 + hh / 2, at, pM); };
+      pp(0, gap - 0.5, fy, ceil); pp(gap + 0.5, L, fy, ceil); pp(gap - 0.5, gap + 0.5, fy + 2.05, ceil);
+    }
+    // furniture
+    if (b.kind === 'house') {
+      const tx = along ? W.x0 + w * 0.72 : cx, tz = along ? cz : W.y0 + d * 0.72;
+      box(1.3, 0.06, 0.8, tx, fy + 0.75, tz, furnM); for (const [ox, oz] of [[-0.55, -0.32], [0.55, -0.32], [-0.55, 0.32], [0.55, 0.32]]) box(0.06, 0.72, 0.06, tx + ox, fy + 0.36, tz + oz, furnM);
+      for (const [ox, oz, r] of [[-0.9, 0.1, 0.3], [0.9, -0.1, -0.4]]) { const ch = box(0.42, 0.05, 0.42, tx + ox, fy + 0.45, tz + oz, furnM); if (ch) ch.rotation.y = r; box(0.42, 0.5, 0.05, tx + ox + Math.sign(ox) * 0.2, fy + 0.72, tz + oz, furnM); }
+      box(0.6, 0.85, 0.6, W.x0 + 0.65, fy + 0.43, W.y0 + 0.65, mat('#3a3633', 0.05)); box(0.12, 1.6, 0.12, W.x0 + 0.65, fy + 1.65, W.y0 + 0.65, mat('#2e2b28', 0.03));
+      const bx = along ? W.x0 + w * 0.2 : W.x1 - 1.3, bz = along ? W.y1 - 1.25 : W.y0 + d * 0.2; box(0.95, 0.45, 1.95, bx, fy + 0.23, bz, clothM); box(0.95, 0.12, 0.35, bx, fy + 0.52, bz - 0.8, mat('#d8d2c4', 0.12));
+      box(1.1, 1.9, 0.5, along ? W.x1 - 0.8 : W.x0 + 0.5 + 0.25, fy + 0.95, along ? W.y0 + 0.4 : W.y1 - 1.0, furnM); // wardrobe
+      box(0.5, 0.35, 0.02, cx, fy + 1.6, W.y0 + TW / 2 + 0.02, mat('#6b5a3a', 0.1)); // a picture on the wall
+    } else if (church) {
+      for (let k = 0; k < Math.floor(d / 1.6) - 2; k++) for (const sd of [-1, 1]) { box(w * 0.32, 0.08, 0.4, cx + sd * w * 0.22, fy + 0.45, W.y0 + 2 + k * 1.6, furnM); box(w * 0.32, 0.5, 0.06, cx + sd * w * 0.22, fy + 0.7, W.y0 + 2.2 + k * 1.6, furnM); }
+      box(1.6, 1.0, 0.8, cx, fy + 0.5, W.y1 - 1.4, mat('#cfc6b0'));
+    } else {
+      for (let k = 0; k < 6; k++) box(1.1, 0.55, 0.55, W.x0 + 1 + (k % 2) * 1.2, fy + 0.28 + Math.floor(k / 2) * 0.55, W.y1 - 1, mat('#b59a52', 0.1));
+      box(2.2, 1.2, 1.0, W.x1 - 1.6, fy + 0.6, cz, mat('#8a6a3a', 0.08));
     }
     g.visible = false; grp.add(g); return g;
   },
@@ -577,8 +645,9 @@ Object.assign(Renderer.prototype, {
     this.lines.geometry.setDrawRange(0, ln * 2); this.lines.geometry.attributes.position.needsUpdate = true; this.lines.geometry.attributes.color.needsUpdate = true;
     this.fireB.flush(); this.smokeB.flush();
     this.updateLights(dt); this.flash *= Math.exp(-dt * 7);
-    if (this.post) this.post.render(this.scene, this.camera, { exposure: 0.78 * (this.hourEx || 0.92) / 0.92, time: this.realT, aoRadius: clamp(this.dist * 0.012, 1.4, 7), flash: this.flash });
-    else this.gl.render(this.scene, this.camera);
+    const ov = this.vmFrame ? this.vmFrame(dt, ui) : null; // his own rifle and hands, drawn over the world
+    if (this.post) this.post.render(this.scene, this.camera, { exposure: 0.78 * (this.hourEx || 0.92) / 0.92, time: this.realT, aoRadius: clamp(this.dist * 0.012, 1.4, 7), flash: this.flash, overlay: ov });
+    else { this.gl.render(this.scene, this.camera); if (ov) { const gl = this.gl; gl.autoClear = false; gl.clearDepth(); gl.render(ov.scene, ov.camera); gl.autoClear = true; } }
     this.drawOverlay(ui); this.drawDossierMark(ui);
   },
 });

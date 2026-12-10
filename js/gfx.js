@@ -164,6 +164,7 @@ class Post {
     gl.setRenderTarget(this.rt); gl.render(scene, camera);
     this.compMat.uniforms.aoOn.value = this.q.ao && !this.aoOff ? 1 : 0;
     if (this.q.ao && !this.aoOff) { const u = this.aoMat.uniforms; u.invProj.value.copy(camera.projectionMatrixInverse); u.proj.value.copy(camera.projectionMatrix); u.radius.value = opts.aoRadius; this.pass(this.aoMat, this.rtAO); }
+    if (opts.overlay) { gl.setRenderTarget(this.rt); gl.autoClear = false; gl.clearDepth(); gl.render(opts.overlay.scene, opts.overlay.camera); gl.autoClear = true; }
     this.brightMat.uniforms.tCol.value = this.rt.texture; this.pass(this.brightMat, this.rtB1);
     const bw = this.rtB1.width, bh = this.rtB1.height;
     this.blurMat.uniforms.tCol.value = this.rtB1.texture; this.blurMat.uniforms.dir.value.set(1 / bw, 0); this.pass(this.blurMat, this.rtB2);
