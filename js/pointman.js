@@ -199,13 +199,18 @@ class PointMan {
     const zh = s.pose === 'prone' ? 0.45 : s.pose === 'crouch' ? 1.0 : 1.45;
     if (best || bveh) { const tx = best ? best.x : bveh.x, ty = best ? best.y : bveh.y, f = map.fireLine(s.x, s.y, zh, tx, ty, best ? (best.pose === 'prone' ? 0.3 : 1.1) : 1.5); if (f < 1) { ex = s.x + (tx - s.x) * f; ey = s.y + (ty - s.y) * f; best = null; bveh = null; } }
     else { const f = map.fireLine(s.x, s.y, zh, ex, ey, 0.2); if (f < 1) { ex = s.x + (ex - s.x) * f; ey = s.y + (ey - s.y) * f; } }
+    // the round is decided as it leaves the muzzle, and lands when it gets there
+    let onHit = null;
     if (best) {
       const cov = coverVs(best.x, best.y, s.x, s.y) * (best.duck ? 0.5 : 1); best.squad.underFire(s);
-      if (RNG() < Math.max(0.15, cov)) { best.hit(w.dmg * rand(0.8, 1.2), s); ex = best.x; ey = best.y; s.p.hits = (s.p.hits || 0); this.hitT = 0.18; if (!best.alive) this.killT = 0.6; }
+      if (RNG() < Math.max(0.15, cov)) { const o = best, self = this; ex = o.x; ey = o.y; onHit = () => { if (!o.alive) return; o.hit(w.dmg * rand(0.8, 1.2), s); self.hitT = 0.18; if (!o.alive) self.killT = 0.6; }; }
       else { ex = best.x + rand(-0.6, 0.6); ey = best.y + rand(-0.6, 0.6); }
       this.sq.forced = best.squad; this.sq.forcedT = g.time;
-    } else if (bveh) { g.hitVehicle(bveh, s.x, s.y, w.pen, w.dmg * 0.15, s); bveh.shake && bveh.shake(0.3); ex = bveh.x; ey = bveh.y; this.sq.forced = bveh; }
-    g.tracer(s.x, s.y, ex, ey, w.type === 'mg' ? 'mg' : 'rifle');
+    } else if (bveh) { const v = bveh; ex = v.x; ey = v.y; this.sq.forced = v; onHit = () => { if (!v.alive) return; g.hitVehicle(v, s.x, s.y, w.pen, w.dmg * 0.15, s); v.shake && v.shake(0.3); }; }
+    s.rounds = (s.rounds || 0) + 1;
+    const ez = onHit && best ? (best.pose === 'prone' ? 0.3 : 1.1) : onHit ? 1.5 : 0.05, a0 = Math.atan2(ey - s.y, ex - s.x);
+    g.bullets.push({ x0: s.x, y0: s.y, z0: zh, x1: ex, y1: ey, z1: ez, t: 0, T: dist(s.x, s.y, ex, ey) / (w.mv || 750), tracer: w.tr ? s.rounds % w.tr === 0 : false, kind: w.type === 'mg' ? 'mg' : 'rifle', team: s.squad.team, hit: !!best && !!onHit, tgt: best || bveh || s, w, src: s, a: a0,
+      onHit: b => { if (onHit) onHit(); if (!best || !onHit) g.fx.push({ type: 'bimpact', x: b.x1, y: b.y1, z: b.z1, a: a0, big: false, veh: !!bveh, t: 0, life: 0.05 }); }, mine: true });
     s.flash = 0.08; s.reveal = 2.5; s.lastShot = g.time; s.p.shots++; s.mag--; this.lastFire = g.time;
     this.recoil = Math.min(0.12, this.recoil + pw.kick); this.r.shake = Math.min(1.2, this.r.shake + (pw.heavy ? 0.5 : 0.25));
     if (this.ui.sfx.shot) this.ui.sfx.shot(pw.heavy ? 'heavy' : pw.pistol ? 'pistol' : 'rifle'); else g.sound(w.snd, s.x, s.y);

@@ -461,17 +461,49 @@ Object.assign(Renderer.prototype, {
     if (this.post) this.post.setSize(Math.round(W * d), Math.round(H * d));
   },
   // ---------- per-frame ----------
-  detectEvents() {
+  detectEvents(dt) {
     const g = this.g, S = this.seen, fx = this.fxs;
     for (const f of g.fx) { if (S.has(f)) continue; S.add(f);
       if (f.type === 'boom') { fx.explosion(f.x, f.y, f.r, f.r > 9); const cr = f.small ? f.r * 0.12 : f.r * 0.3; if (cr >= 0.6 && this.addCrater) this.addCrater(f.x, f.y, cr); }
       else if (f.type === 'trench') { if (this.drawTrench) this.drawTrench(f.tr); }
       else if (f.type === 'bridge') { if (this.dropBridge) this.dropBridge(f.x, f.y); }
       else if (f.type === 'bhit') { if (this.bDamage) this.bDamage(f.b, f.x, f.y, f.dmg); }
+      else if (f.type === 'bimpact') { const r = fx.impact(f.x, f.y, f.big, f.a, f.veh, f.z); if (r && f.tracer && Math.random() < 0.45) this.ricochet(f.x, f.y, (f.z || 0) + this.hAt(f.x, f.y), f.a); }
       else if (f.type === 'flash') fx.muzzle(f.x, f.y, this.hAt(f.x, f.y) + 2.1, f.a, f.s);
       else if (f.type === 'spark') { const h = this.hAt(f.x, f.y) + 1.4; for (let i = 0; i < (f.big ? 22 : 10); i++) { const a = Math.random() * TAU, sp = rand(6, 18); fx.spawn({ sys: 'fire', x: f.x, y: f.y, z: h, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(2, 10), grav: 20, drag: 1, life: rand(0.2, 0.6), s0: 0.45, s1: 0.1, frame: 0, col: [1, 0.8, 0.45], a0: 2 }); } fx.spawn({ sys: 'fire', x: f.x, y: f.y, z: h, life: 0.1, s0: f.big ? 5 : 3, s1: 6, frame: 0, col: [1, 0.85, 0.6], a0: 2 }); if (f.big) for (let i = 0; i < 6; i++) fx.spawn({ sys: 'smoke', x: f.x, y: f.y, z: h, vz: rand(1, 3), vx: rand(-2, 2), vy: rand(-2, 2), drag: 1.5, life: 3, s0: 1, s1: 4, frame: i % 4, col: [0.18, 0.17, 0.15], a0: 0.7 }); this.light(f.x, h, f.y, 20, 1, 0.8, 0.5, 0.15, 25); }
     }
     for (const t of g.tracers) { if (S.has(t)) continue; S.add(t); const big = t.type === 'autocannon'; const tx = t.x1 + rand(-0.8, 0.8), ty = t.y1 + rand(-0.8, 0.8); const ang = Math.atan2(t.y1 - t.y0, t.x1 - t.x0); fx.later(t.life * 0.62, () => fx.impact(tx, ty, big, ang)); }
+    this.bulletFx(dt);
+  },
+  // ---------- rounds in flight (visual only) ----------
+  bulletFx(dt) {
+    const g = this.g, fp = this.fpv, C = this.cracked || (this.cracked = new WeakSet());
+    for (const q of this.ricos || []) q.t += dt; if (this.ricos) this.ricos = this.ricos.filter(q => q.t < q.T);
+    if (!fp || !g.onSound) return;
+    // a round passing within a few metres of his head: the snap of the shock wave, whichever side fired it
+    let n = 0;
+    for (const b of g.bullets) {
+      if (b.mine || C.has(b) || b.t <= 0) continue;
+      const dx = b.x1 - b.x0, dy = b.y1 - b.y0, L2 = dx * dx + dy * dy || 1, u = ((fp.x - b.x0) * dx + (fp.y - b.y0) * dy) / L2;
+      if (u < 0.02 || u > 1.05) { if (u > 1.05) C.add(b); continue; }
+      if (b.t / b.T < Math.min(1, u)) continue; C.add(b);
+      const px = b.x0 + dx * u, py = b.y0 + dy * u, gz = this.hAt(px, py) + lerp(b.z0, b.z1, u), miss = Math.hypot(px - fp.x, py - fp.y, (gz - fp.z) * 0.8);
+      if (miss < 6 && n++ < 3) { g.onSound('crack', fp.x, fp.y, true); if (miss < 2.2) this.shake = Math.min(1.5, (this.shake || 0) + 0.12); }
+    }
+  },
+  ricochet(x, y, z, a) {
+    const sp = rand(220, 420), up = rand(0.15, 0.7), aa = a + rand(-0.9, 0.9);
+    (this.ricos || (this.ricos = [])).push({ x, y, z: z + 0.1, vx: Math.cos(aa) * sp * (1 - up * 0.5), vy: Math.sin(aa) * sp * (1 - up * 0.5), vz: sp * up, t: 0, T: rand(0.25, 0.7) });
+    if (this.fpv && this.g.onSound && Math.hypot(x - this.fpv.x, y - this.fpv.y) < 120 && Math.random() < 0.6) this.g.onSound('zing', x, y, true);
+  },
+  // the cloud a gun leaves: a quick jet out of the muzzle, then a slow grey puff that hangs and drifts with the
+  // wind; a machine gun firing long bursts builds a haze over its position that gives it away
+  gunSmoke(x, y, z, a, k, st) {
+    const now = this.realT || 0; st.gs = Math.max(0, (st.gs || 0) - (now - (st.gsT || now)) * 0.6) + 1; st.gsT = now;
+    const heavy = Math.min(1, st.gs / 12), ca = Math.cos(a), sa = Math.sin(a);
+    this.fxs.spawn({ sys: 'smoke', x: x + ca * 0.4, y: y + sa * 0.4, z, vx: ca * rand(5, 9), vy: sa * rand(5, 9), vz: rand(0.2, 0.8), drag: 5, life: rand(0.5, 0.9), s0: 0.12, s1: 0.7 * k, frame: Math.random() * 4 | 0, col: [0.86, 0.85, 0.82], a0: 0.45 });
+    this.fxs.spawn({ sys: 'smoke', x: x + ca * 0.9, y: y + sa * 0.9, z, vx: ca * rand(0.8, 1.6), vy: sa * rand(0.8, 1.6), vz: rand(0.1, 0.4), buoy: 0.12, drag: 1.4, life: rand(2.5, 4.5) * (0.8 + heavy), s0: 0.35, s1: (1.4 + heavy * 1.6) * k, frame: Math.random() * 4 | 0, col: [0.78, 0.77, 0.74], a0: 0.2 + heavy * 0.12 });
+    if (Math.random() < 0.35) this.fxs.spawn({ sys: 'smoke', x: x - ca * 0.3, y: y - sa * 0.3, z: z - 0.05, vx: -sa * rand(0.5, 1.2), vy: ca * rand(0.5, 1.2), vz: 0.3, drag: 2, life: rand(1, 1.6), s0: 0.08, s1: 0.4, frame: 1, col: [0.8, 0.8, 0.78], a0: 0.25 });
   },
   drawInfantry(dt) {
     const g = this.g, pt = g.playerTeam, cw = this.crowd, A = this.tA, B = this.tB, C = this.tC, SC = SOLDIER_SCALE;
@@ -509,7 +541,7 @@ Object.assign(Renderer.prototype, {
         const ht = lerp(lerp(lerp(1.88, 1.6, 1 - st.aim), 1.32, st.cr), 0.42, st.pr) * sc, reach = lerp(0.95, 1.6, st.pr) * sc;
         const mx = s.x + Math.cos(st.face) * reach, my = s.y + Math.sin(st.face) * reach;
         this.fireB.add(mx, my, h + ht, (wt === 'mg' ? 1.1 : 0.75) * (0.8 + Math.random() * 0.45), Math.random() * 6, 3, 2.2, 1.6, 0.9, 1);
-        if (s.flash > (st.fl0 || 0) + 0.01 && this.ejectBrass && dt > 0) { if (!s.at && wt !== 'mortar') this.ejectBrass(s.x + Math.cos(st.face) * 0.3, s.y + Math.sin(st.face) * 0.3, h + ht - 0.1, st.face, wt === 'mg'); if (Math.random() < 0.5) this.fxs.spawn({ sys: 'smoke', x: mx, y: my, z: h + ht, vx: Math.cos(st.face) * rand(1, 2.5), vy: Math.sin(st.face) * rand(1, 2.5), vz: 0.4, drag: 2.2, life: rand(1, 1.8), s0: 0.2, s1: wt === 'mg' ? 1.6 : 1.1, frame: Math.random() * 4 | 0, col: [0.82, 0.8, 0.76], a0: 0.32 }); }
+        if (((s.rounds || 0) !== (st.rn || 0) || s.flash > (st.fl0 || 0) + 0.01) && this.ejectBrass && dt > 0) { st.rn = s.rounds || 0; if (!s.at && wt !== 'mortar') this.ejectBrass(s.x + Math.cos(st.face) * 0.3, s.y + Math.sin(st.face) * 0.3, h + ht - 0.1, st.face, wt === 'mg'); this.gunSmoke(mx, my, h + ht, st.face, wt === 'mg' ? 1.25 : 1, st); }
         if (st.lf <= 0) { st.lf = 0.06; if (s.at && s.flash > 0.1) { for (let i = 0; i < 10; i++) this.fxs.spawn({ sys: 'smoke', x: s.x - Math.cos(st.face) * 1.5, y: s.y - Math.sin(st.face) * 1.5, z: h + ht, vx: -Math.cos(st.face + rand(-0.4, 0.4)) * rand(4, 10), vy: -Math.sin(st.face + rand(-0.4, 0.4)) * rand(4, 10), drag: 2, life: rand(1.5, 3), s0: 0.8, s1: 4, frame: i % 4, col: [0.75, 0.72, 0.66], a0: 0.6 }); this.light(mx, h + ht, my, 18, 1, 0.75, 0.4, 0.12, 20); } else if (Math.random() < 0.5) this.fxs.spawn({ sys: 'smoke', x: mx, y: my, z: h + ht, vz: 0.5, life: 0.9, s0: 0.25, s1: 1.1, frame: 2, col: [0.8, 0.78, 0.72], a0: 0.35 }); }
       }
       st.lf -= dt; st.fl0 = s.flash;
@@ -566,7 +598,7 @@ Object.assign(Renderer.prototype, {
     if (this.waterMat && this.waterMat.normalMap) { this.waterMat.normalMap.offset.set(this.time * 0.004, -this.time * 0.035); }
     this.goreUpdate(sdt);
     if (this.destrUpdate) this.destrUpdate(sdt, dt);
-    this.detectEvents();
+    this.detectEvents(sdt);
     this.fxs.update(sdt);
     this.drawInfantry(sdt);
     this.updateAir(sdt);
@@ -631,16 +663,24 @@ Object.assign(Renderer.prototype, {
     this.fxs.draw(this.fireB, this.smokeB);
     // tracers: HDR streaks so bloom picks them up
     const LP = this.lines.geometry.attributes.position.array, LC = this.lines.geometry.attributes.color.array; let ln = 0;
-    for (const t of g.tracers) {
-      if (ln >= 3000) break;
-      const a = 1 - t.t / t.life, k = Math.min(1, t.t / t.life * 1.6), k0 = Math.max(0, k - 0.35);
-      const h0 = this.hAt(t.x0, t.y0) + 1.6, h1 = this.hAt(t.x1, t.y1) + 1.0, i = ln * 6;
-      LP[i] = lerp(t.x0, t.x1, k0); LP[i + 1] = lerp(h0, h1, k0); LP[i + 2] = lerp(t.y0, t.y1, k0);
-      LP[i + 3] = lerp(t.x0, t.x1, k); LP[i + 4] = lerp(h0, h1, k); LP[i + 5] = lerp(t.y0, t.y1, k);
-      const hot = this.post ? 4 : 1.2, cr = hot * a, cg = (t.type === 'autocannon' ? 0.5 : 0.78) * hot * a, cb = 0.32 * hot * a;
-      LC[i] = cr * 0.15; LC[i + 1] = cg * 0.15; LC[i + 2] = cb * 0.15; LC[i + 3] = cr; LC[i + 4] = cg; LC[i + 5] = cb;
-      if (k < 1 && (t.type === 'autocannon' || ln % 3 === 0)) this.fireB.add(LP[i + 3], LP[i + 5], LP[i + 4], t.type === 'autocannon' ? 0.9 : 0.45, 0, 0, 2.5, 1.6, 0.7, a);
+    for (const b of g.bullets) {
+      if (ln >= 2990) break; if (b.t >= b.T) continue;
+      if (!b.tracer) continue;
+      const big = b.kind === 'autocannon', hv = b.kind === 'hmg', tail = big ? 14 : hv ? 11 : 8, D = Math.max(1, Math.hypot(b.x1 - b.x0, b.y1 - b.y0));
+      const k = b.t / b.T, k0 = Math.max(0, k - tail / D), g0 = this.hAt(b.x0, b.y0), g1 = this.hAt(b.x1, b.y1), sag = tt => 4.9 * tt * (b.T - tt);
+      const zA = lerp(g0 + b.z0, g1 + b.z1, k0) + sag(k0 * b.T), zB = lerp(g0 + b.z0, g1 + b.z1, k) + sag(b.t), i = ln * 6;
+      LP[i] = lerp(b.x0, b.x1, k0); LP[i + 1] = zA; LP[i + 2] = lerp(b.y0, b.y1, k0);
+      LP[i + 3] = lerp(b.x0, b.x1, k); LP[i + 4] = zB; LP[i + 5] = lerp(b.y0, b.y1, k);
+      // Yugoslav and Warsaw Pact tracer burned red-orange; a hot core, fading toward the tail
+      const hot = (this.post ? 2.6 : 1.3) * (big ? 1.3 : 1), cr = hot, cg = (big ? 0.3 : 0.22) * hot, cb = 0.06 * hot;
+      LC[i] = cr * 0.08; LC[i + 1] = cg * 0.05; LC[i + 2] = cb * 0.05; LC[i + 3] = cr; LC[i + 4] = cg; LC[i + 5] = cb;
+      this.fireB.add(LP[i + 3], LP[i + 5], LP[i + 4], big ? 0.7 : 0.32, 0, 0, 2.2, 0.75, 0.3, 1);
       ln++;
+    }
+    for (const q of this.ricos || []) {
+      if (ln >= 2990) break; const k = q.t / q.T; if (k >= 1) continue; const i = ln * 6, x = q.x + q.vx * q.t, y = q.y + q.vy * q.t, z = q.z + q.vz * q.t - 4.9 * q.t * q.t, L = 0.03;
+      LP[i] = x - q.vx * L; LP[i + 1] = z - q.vz * L; LP[i + 2] = y - q.vy * L; LP[i + 3] = x; LP[i + 4] = z; LP[i + 5] = y;
+      const hot = (this.post ? 4 : 1.2) * (1 - k); LC[i] = 0; LC[i + 1] = 0; LC[i + 2] = 0; LC[i + 3] = hot; LC[i + 4] = hot * 0.36; LC[i + 5] = hot * 0.1; ln++;
     }
     this.lines.geometry.setDrawRange(0, ln * 2); this.lines.geometry.attributes.position.needsUpdate = true; this.lines.geometry.attributes.color.needsUpdate = true;
     this.fireB.flush(); this.smokeB.flush();

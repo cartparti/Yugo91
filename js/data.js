@@ -42,6 +42,16 @@ const WEAPONS = {
   pkt: { name: '7.62mm PKT', type: 'mg', range: 500, rof: 1.2, burst: 8, acc: 0.20, dmg: 50, sup: 9, pen: 8, snd: 'mg' },
   malyutka: { name: '9M14 Malyutka ATGM', type: 'at', range: 900, min: 60, rof: 18, acc: 0.70, pen: 400, dmg: 90, he: { r: 3, dmg: 60 }, ammo: 4, speed: 115, snd: 'rocket', atgm: true },
 };
+// ballistics: muzzle velocity (m/s), time between rounds at the cyclic rate (or between aimed shots for a
+// semi-automatic or a bolt gun), and one tracer in every `tr` rounds as the ammunition was loaded (0: none)
+const BALLISTICS = {
+  m70: { mv: 715, cyc: 0.1, tr: 5 }, m59: { mv: 735, cyc: 0.42, tr: 0 }, m48: { mv: 760, cyc: 1.1, tr: 0 }, m57: { mv: 420, cyc: 0.28, tr: 0 },
+  m72: { mv: 745, cyc: 0.1, tr: 4 }, m84: { mv: 825, cyc: 0.092, tr: 4 }, m53: { mv: 755, cyc: 0.05, tr: 4 }, m76: { mv: 720, cyc: 1.2, tr: 0 },
+  m86: { mv: 1000, cyc: 0.085, tr: 1 }, m55: { mv: 840, cyc: 0.03, tr: 2 }, kpvt: { mv: 990, cyc: 0.1, tr: 3 }, m87: { mv: 845, cyc: 0.11, tr: 4 },
+  m2hb: { mv: 890, cyc: 0.11, tr: 4 }, pkt: { mv: 825, cyc: 0.092, tr: 4 },
+};
+for (const k in BALLISTICS) if (WEAPONS[k]) Object.assign(WEAPONS[k], BALLISTICS[k]);
+
 
 // rounds a man carries into battle, by weapon type; vehicles' guns by type
 const AMMO_LOAD = { rifle: 240, mg: 700, sniper: 70 }, PISTOL_LOAD = 48, VEH_AMMO = { cannon: 38, autocannon: 110, mg: 220, hmg: 160 };

@@ -429,30 +429,30 @@ class Squad {
     return best;
   }
   fireSmall(s, t, moving) {
-    const w = s.w; s.cd = w.rof * rand(0.85, 1.25) * (s.ammo < s.ammo0 * 0.25 ? 1.7 : 1); s.ammo = Math.max(0, s.ammo - (w.burst || 1));
-    const d = dist(s.x, s.y, t.x, t.y);
-    s.face = Math.atan2(t.y - s.y, t.x - s.x); s.reveal = 2.5; s.flash = 0.08; s.lastShot = G.time; s.shotAt = t.kind === 'sold' ? t : null;
+    const w = s.w, d = dist(s.x, s.y, t.x, t.y), B = w.burst || 1;
+    // a rifleman fires short bursts close in and single aimed shots further out; machine gunners hold the trigger
+    const n = w.type === 'rifle' && B > 1 ? (d < 90 ? B : d < 180 ? Math.min(2, B) : 1) : B;
+    s.cd = w.rof * (n / B) * rand(0.85, 1.25) * (s.ammo < s.ammo0 * 0.25 ? 1.7 : 1); if (n < B) s.cd = Math.max(s.cd, (w.cyc || 0.1) * 3);
+    const shots = Math.min(n, s.ammo); s.ammo = Math.max(0, s.ammo - n); if (shots <= 0) return;
+    s.face = Math.atan2(t.y - s.y, t.x - s.x); s.reveal = 2.5; s.lastShot = G.time; s.shotAt = t.kind === 'sold' ? t : null;
     const fall = 1 - Math.pow(d / w.range, 1.5) * 0.8;
     let mult = this.state === 'pinned' ? 0.3 : this.state === 'suppressed' ? 0.6 : 1;
     if (moving) mult *= 0.45;
+    s.p.shots += shots;
     if (t.kind === 'veh') {
-      G.tracer(s.x, s.y, t.x + rand(-1, 1), t.y + rand(-1, 1), w.type);
-      for (let i = 0; i < (w.burst || 1); i++) if (RNG() < w.acc * fall * mult * 1.5) G.hitVehicle(t, s.x, s.y, w.pen, w.dmg * 0.15, s);
+      const p = w.acc * fall * mult * 1.5;
+      for (let i = 0; i < shots; i++) G.round({ src: s, t, w, p, at: i * (w.cyc || 0.1) });
       t.shake(0.3);
     } else {
       const cov = coverVs(t.x, t.y, s.x, s.y) * poseCover(t) * (t.moving ? 0.85 : 1); t.squad.underFire(s);
-      let hits = 0;
-      for (let i = 0; i < (w.burst || 1); i++) if (RNG() < w.acc * fall * mult * cov) hits++;
-      for (let i = 0; i < hits; i++) t.hit(w.dmg * rand(0.7, 1.3), s);
-      s.p.shots += w.burst || 1;
-      const miss = hits ? 0 : 3 + d * 0.02;
-      G.tracer(s.x, s.y, t.x + rand(-miss, miss), t.y + rand(-miss, miss), w.type);
-      t.squad.suppress(w.sup * (w.burst || 1) * (cov < 0.7 ? 0.65 : 1) * (hits ? 1.5 : 1));
+      // later rounds of a burst climb off the mark as the muzzle rises
+      for (let i = 0; i < shots; i++) G.round({ src: s, t, w, p: w.acc * fall * mult * cov * (i ? Math.max(0.55, 1 - i * (w.type === 'mg' ? 0.03 : 0.12)) : 1), at: i * (w.cyc || 0.1) });
+      const likely = w.acc * fall * mult * cov * shots >= 0.6;
+      t.squad.suppress(w.sup * shots * (cov < 0.7 ? 0.65 : 1) * (likely ? 1.5 : 1));
       // the rounds crack past one man in particular, and the men beside him
-      const nf = w.sup * (w.burst || 1) * (hits ? 1.6 : 0.9) * (cov < 0.7 ? 0.6 : 1);
+      const nf = w.sup * shots * (likely ? 1.6 : 0.9) * (cov < 0.7 ? 0.6 : 1);
       for (const o of t.squad.soldiers) { if (!o.alive) continue; const dd = o === t ? 0 : dist(o.x, o.y, t.x, t.y); if (dd < 6) o.fear = Math.min(100, o.fear + nf * (1 - dd / 7) / o.courage); }
     }
-    G.sound(w.snd, s.x, s.y);
   }
   fireAT(s, t) {
     const w = s.at; s.atAmmo--; s.atCd = w.rof * rand(0.9, 1.2); s.cd = 2; s.reveal = 3; s.flash = 0.15;
@@ -629,25 +629,18 @@ class Vehicle {
       }
       return;
     }
-    // MG / autocannon
-    G.sound(w.snd, this.x, this.y);
-    G.muzzle(mx, my, this.tr, 1);
+    // MG / autocannon: a string of rounds at the cyclic rate, each flying at muzzle velocity
+    const n = w.burst || 1, cyc = w.cyc || 0.1, bz = this.def.turret ? 2.2 : 1.8;
     if (t.kind === 'veh') {
-      for (let i = 0; i < (w.burst || 1); i++) if (RNG() < acc) G.hitVehicle(t, this.x, this.y, w.pen, w.dmg * (w.type === 'autocannon' ? 1 : 0.2), this);
-      G.tracer(mx, my, t.x + rand(-2, 2), t.y + rand(-2, 2), w.type);
+      for (let i = 0; i < n; i++) G.round({ src: this, t, w, p: acc, at: i * cyc, mx, my, mz: bz });
       t.shake(0.4);
     } else {
       const live = t.live.filter(s => G.soldierVisible(s, this.team)); if (!live.length) return;
-      const s0 = pick(live);
-      let hits = 0;
-      for (let i = 0; i < (w.burst || 1); i++) {
-        const s = RNG() < 0.6 ? s0 : pick(live);
-        const cov = coverVs(s.x, s.y, this.x, this.y) * poseCover(s);
-        if (RNG() < acc * cov) { s.hit(w.dmg * rand(0.7, 1.3), this, w.name); hits++; }
-      }
-      if (w.he && RNG() < 0.5) G.explode(s0.x + rand(-3, 3), s0.y + rand(-3, 3), { r: w.he.r, dmg: w.he.dmg * 0.4 }, this, true);
-      G.tracer(mx, my, s0.x + rand(-3, 3), s0.y + rand(-3, 3), w.type);
-      t.suppress((w.sup || 8) * (w.burst || 1) * (hits ? 1.4 : 1)); t.underFire(this);
+      const s0 = pick(live), self = this;
+      for (let i = 0; i < n; i++) G.round({ src: this, t: s0, w, at: i * cyc, mx, my, mz: bz,
+        pick: () => { const l = t.live.filter(s => G.soldierVisible(s, self.team)); return !l.length ? null : RNG() < 0.6 && s0.alive ? s0 : pick(l); },
+        p: s => acc * coverVs(s.x, s.y, self.x, self.y) * poseCover(s) });
+      t.suppress((w.sup || 8) * n * (acc > 0.25 ? 1.4 : 1)); t.underFire(this);
     }
   }
 }

@@ -646,14 +646,41 @@ class FxSim {
     this.r.light(x, h + 3, y, 60 * k * k, 1.0, 0.6, 0.3, 0.35 + k * 0.1, 25 * k + 20);
     if (big) this.r.flash = Math.min(0.35, this.r.flash + 0.12 * k);
   }
-  impact(x, y, big) {
-    const h = this.r.hAt(x, y), t = this.r.m.typeAt(x, y), water = t === T.WATER, stone = t === T.BUILDING || t === T.WALL || t === T.ROAD || t === T.RUBBLE;
-    const col = water ? [0.75, 0.8, 0.82] : stone ? [0.62, 0.58, 0.52] : [0.46, 0.38, 0.27];
-    for (let i = 0; i < (big ? 4 : 2); i++) this.spawn({ sys: 'smoke', x: x + rand(-0.3, 0.3), y: y + rand(-0.3, 0.3), z: h + 0.2, vz: rand(1.5, 4), vx: rand(-1, 1), vy: rand(-1, 1), drag: 2.5, life: rand(0.6, 1.4), s0: 0.4, s1: big ? 2.5 : 1.4, frame: i % 4, col, a0: water ? 0.6 : 0.7 });
-    if (stone || Math.random() < 0.25) this.spawn({ sys: 'fire', x, y, z: h + 0.3, vz: rand(2, 5), vx: rand(-3, 3), vy: rand(-3, 3), grav: 18, life: 0.2, s0: 0.35, s1: 0.1, frame: 0, col: [1, 0.8, 0.5], a0: 1.3 });
+  // where a round strikes, by what it strikes: soil spurts up in a dark plume with clods, stone and road throw
+  // sparks and pale dust, water jumps in a white spout, a tree or a hedge sheds splinters and leaves, armour sparks.
+  // returns true for a hard surface a round can glance off
+  impact(x, y, big, a = 0, veh = false, z = 0) {
+    const r = this.r, h = r.hAt(x, y), t = r.m.typeAt(x, y), k = big ? 1.8 : 1, ca = Math.cos(a), sa = Math.sin(a);
+    const water = t === T.WATER, stone = veh || t === T.BUILDING || t === T.WALL || t === T.ROAD || t === T.RUBBLE || t === T.BRIDGE, wood = t === T.FOREST || t === T.ORCHARD || t === T.HEDGE;
+    const zz = h + Math.max(0.05, z || 0);
+    if (water) {
+      for (let i = 0; i < 5 * k; i++) this.spawn({ sys: 'smoke', x: x + rand(-0.15, 0.15), y: y + rand(-0.15, 0.15), z: h + 0.05, vx: rand(-0.6, 0.6), vy: rand(-0.6, 0.6), vz: rand(4, 9) * k, grav: 14, drag: 1.2, life: rand(0.5, 0.9), s0: 0.15, s1: 0.6 * k, frame: i % 4, col: [0.88, 0.92, 0.95], a0: 0.7 });
+      this.spawn({ sys: 'smoke', x, y, z: h + 0.05, life: 0.7, s0: 0.3, s1: 1.6 * k, frame: 2, col: [0.8, 0.86, 0.9], a0: 0.35 });
+      return false;
+    }
+    if (veh || stone) {
+      const n = (veh ? 8 : 5) * k;
+      for (let i = 0; i < n; i++) { const aa = a + Math.PI + rand(-1.3, 1.3), sp = rand(5, 16); this.spawn({ sys: 'fire', x, y, z: zz, vx: Math.cos(aa) * sp, vy: Math.sin(aa) * sp, vz: rand(1, 7), grav: 22, drag: 0.8, life: rand(0.12, 0.35), s0: 0.22, s1: 0.04, frame: 0, col: [1, 0.78, 0.45], a0: 2.2 }); }
+      this.spawn({ sys: 'fire', x, y, z: zz, life: 0.05, s0: 0.5 * k, s1: 0.8 * k, frame: 0, col: [1, 0.85, 0.6], a0: 1.6 });
+      if (!veh) for (let i = 0; i < 2 * k; i++) this.spawn({ sys: 'smoke', x: x + rand(-0.2, 0.2), y: y + rand(-0.2, 0.2), z: zz, vx: -ca * rand(0.5, 2) + rand(-0.5, 0.5), vy: -sa * rand(0.5, 2) + rand(-0.5, 0.5), vz: rand(0.5, 1.5), drag: 2.5, life: rand(1, 2), s0: 0.2, s1: 1.2 * k, frame: i % 4, col: [0.72, 0.69, 0.64], a0: 0.55 });
+      if (!veh && this.debris && Math.random() < 0.5) this.debris.push({ x, y, z: zz, vx: -ca * rand(1, 4) + rand(-2, 2), vy: -sa * rand(1, 4) + rand(-2, 2), vz: rand(2, 6), s: rand(0.04, 0.09), rx: 0, ry: 0, w: rand(5, 15), t: 0, life: 4, col: '#8a8174' });
+      return true;
+    }
+    if (wood) {
+      for (let i = 0; i < 4 * k; i++) this.debris && this.debris.push({ x, y, z: h + rand(0.4, 1.6), vx: rand(-3, 3), vy: rand(-3, 3), vz: rand(1, 4), s: rand(0.03, 0.07), rx: 0, ry: 0, w: rand(6, 18), t: 0, life: 3, col: Math.random() < 0.5 ? '#c9a66b' : '#4c5a2a' });
+      this.spawn({ sys: 'smoke', x, y, z: h + 0.4, vz: rand(0.5, 1.5), drag: 2, life: rand(0.6, 1.2), s0: 0.2, s1: 0.9 * k, frame: 1, col: [0.5, 0.45, 0.36], a0: 0.45 });
+      return false;
+    }
+    // soil: a spurt thrown back toward the gun and up, clods, and a dust puff that drifts off
+    const dry = t === T.ROAD || t === T.TRACK || t === T.PLOUGH, col = dry ? [0.55, 0.47, 0.36] : [0.4, 0.33, 0.24];
+    for (let i = 0; i < 3 * k; i++) this.spawn({ sys: 'smoke', x: x + rand(-0.15, 0.15), y: y + rand(-0.15, 0.15), z: h + 0.05, vx: -ca * rand(0.3, 1.5) + rand(-0.4, 0.4), vy: -sa * rand(0.3, 1.5) + rand(-0.4, 0.4), vz: rand(3, 7) * k, grav: 9, drag: 1.8, life: rand(0.5, 1), s0: 0.12, s1: 0.55 * k, frame: i % 4, col, a0: 0.8 });
+    this.spawn({ sys: 'smoke', x, y, z: h + 0.15, vz: rand(0.4, 1), drag: 2, life: rand(1.2, 2.2), s0: 0.3, s1: (dry ? 1.6 : 1.1) * k, frame: Math.random() * 4 | 0, col: dry ? [0.62, 0.55, 0.44] : [0.5, 0.43, 0.33], a0: dry ? 0.5 : 0.38 });
+    if (this.debris) for (let i = 0; i < 2 * k; i++) this.debris.push({ x, y, z: h + 0.05, vx: -ca * rand(0.5, 2.5) + rand(-1.5, 1.5), vy: -sa * rand(0.5, 2.5) + rand(-1.5, 1.5), vz: rand(2.5, 6), s: rand(0.04, 0.1), rx: 0, ry: 0, w: rand(4, 12), t: 0, life: 2.5, dark: true });
+    return false;
   }
   muzzle(x, y, z, a, s) {
     this.spawn({ sys: 'fire', x: x + Math.cos(a) * s * 0.3, y: y + Math.sin(a) * s * 0.3, z, life: 0.07, s0: s * 1.3, s1: s * 1.6, frame: 3, col: [1, 0.85, 0.55], a0: 2 });
+    if (s <= 2) { const ca = Math.cos(a), sa = Math.sin(a); this.spawn({ sys: 'smoke', x: x + ca * s, y: y + sa * s, z, vx: ca * rand(1, 3), vy: sa * rand(1, 3), vz: 0.3, buoy: 0.15, drag: 1.6, life: rand(2, 3.5), s0: 0.3, s1: 1.6 * s, frame: Math.random() * 4 | 0, col: [0.78, 0.77, 0.74], a0: 0.22 }); }
     if (s > 2) {
       this.r.light(x, z, y, 25 * s, 1, 0.75, 0.45, 0.12, 30);
       for (let i = 0; i < 6; i++) { const sp = rand(3, 9); this.spawn({ sys: 'smoke', x, y, z, vx: Math.cos(a + rand(-0.5, 0.5)) * sp, vy: Math.sin(a + rand(-0.5, 0.5)) * sp, vz: rand(0, 1.5), drag: 2.2, life: rand(1.5, 3), s0: 0.8, s1: rand(3.5, 6), frame: i % 4, col: [0.72, 0.7, 0.66], a0: 0.55 }); }
@@ -674,7 +701,7 @@ class FxSim {
     for (const d of this.debris) {
       d.t += dt; if (d.rest) continue; d.vz -= 24 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; d.rx += d.w * dt; d.ry += d.w * 0.7 * dt;
       const g = this.r.hAt(d.x, d.y); if (d.z < g + d.s * 0.5) { d.z = g + d.s * 0.5; d.vz *= -0.35; d.vx *= 0.5; d.vy *= 0.5; d.w *= 0.5; if (Math.abs(d.vz) < 1.2) d.rest = true; }
-      if (Math.random() < dt * 8 && d.t < 1.2 && !d.rest) this.spawn({ sys: 'smoke', x: d.x, y: d.y, z: d.z, life: 0.8, s0: 0.4, s1: 1.4, frame: 0, col: [0.4, 0.36, 0.3], a0: 0.4 });
+      if (d.s > 0.11 && Math.random() < dt * 8 && d.t < 1.2 && !d.rest) this.spawn({ sys: 'smoke', x: d.x, y: d.y, z: d.z, life: 0.8, s0: 0.4, s1: 1.4, frame: 0, col: [0.4, 0.36, 0.3], a0: 0.4 });
     }
     this.debris = this.debris.filter(d => d.t < d.life);
     if (this.debris.length > 500) this.debris.splice(0, this.debris.length - 500);

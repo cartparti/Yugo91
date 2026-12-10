@@ -96,13 +96,11 @@ class Renderer {
       else if (p.kind === 'rocket') { ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.arc(x, y, 0.7, 0, TAU); ctx.fill(); }
       else { const hgt = Math.sin(k * Math.PI) * (p.kind === 'mortar' ? 40 : 6); ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.arc(x, y, 0.5, 0, TAU); ctx.fill(); ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(x, y - hgt * 0.3, 0.6, 0, TAU); ctx.fill(); }
     }
-    // tracers
-    for (const t of g.tracers) {
-      const a = 1 - t.t / t.life;
-      ctx.strokeStyle = t.type === 'autocannon' ? `rgba(255,170,90,${a})` : `rgba(255,235,150,${a * 0.8})`;
-      ctx.lineWidth = t.type === 'autocannon' ? 0.45 : 0.22;
-      const k = Math.min(1, t.t / t.life * 1.6), k0 = Math.max(0, k - 0.35);
-      ctx.beginPath(); ctx.moveTo(lerp(t.x0, t.x1, k0), lerp(t.y0, t.y1, k0)); ctx.lineTo(lerp(t.x0, t.x1, k), lerp(t.y0, t.y1, k)); ctx.stroke();
+    // tracer rounds in flight
+    for (const b of g.bullets) {
+      if (!b.tracer || b.t >= b.T) continue; const D = Math.max(1, Math.hypot(b.x1 - b.x0, b.y1 - b.y0)), k = b.t / b.T, k0 = Math.max(0, k - 9 / D);
+      ctx.strokeStyle = b.kind === 'autocannon' ? 'rgba(255,150,70,.95)' : 'rgba(255,120,60,.9)'; ctx.lineWidth = b.kind === 'autocannon' ? 0.45 : 0.25;
+      ctx.beginPath(); ctx.moveTo(lerp(b.x0, b.x1, k0), lerp(b.y0, b.y1, k0)); ctx.lineTo(lerp(b.x0, b.x1, k), lerp(b.y0, b.y1, k)); ctx.stroke();
     }
     // fx
     for (const f of g.fx) {

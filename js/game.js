@@ -15,7 +15,7 @@ class Game {
     this.map = new GameMap(opts.seed);
     const rng0 = RNG; RNG = this.rng;
     this.time = 0; this.squads = []; this.vehicles = []; this.units = [];
-    this.proj = []; this.fx = []; this.tracers = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
+    this.proj = []; this.fx = []; this.tracers = []; this.rounds = []; this.bullets = []; this.smoke = []; this.decals = []; this.wrecks = []; this.bodies = [];
     this.strikes = []; this.warns = []; this.ghosts = new Map(); this.air = new AirOps(this);
     this.hour0 = opts.hour; this.weather = opts.weather || 'clear';
     const SZ = BATTLE_SIZE[opts.size] || BATTLE_SIZE.std; this.size = opts.size || 'std'; this.ins = opts.ins || 'line'; this.hour = opts.hour || 'noon';
@@ -185,6 +185,42 @@ class Game {
     }
   }
   // ---------- combat helpers ----------
+  // ---------- small arms: one round at a time ----------
+  // A burst is a string of rounds at the gun's cyclic rate. Each round is decided as it leaves the muzzle,
+  // then flies at muzzle velocity; it strikes, or kicks up the ground beyond, when it gets there.
+  // r: { src (soldier or vehicle), shooter (who gets the credit), t (target unit or soldier), w, p (chance to hit), at (delay), mx, my, mz, pick (soldier chooser for a squad target) }
+  round(r) { r.due = this.time + (r.at || 0); this.rounds.push(r); }
+  fireRound(r) {
+    const src = r.src, w = r.w; if (!src.alive || src.hp <= 0) return;
+    let t = r.pick ? r.pick() : r.t; if (!t || !t.alive) { if (!r.t || !r.t.alive) return; t = r.t; }
+    const sx = r.mx !== undefined ? r.mx : src.x, sy = r.my !== undefined ? r.my : src.y, sz = r.mz || (src.pose === 'prone' ? 0.4 : src.pose === 'crouch' ? 1.0 : 1.45);
+    const veh = t.kind === 'veh', d = Math.max(1, dist(sx, sy, t.x, t.y));
+    const p = typeof r.p === 'function' ? r.p(t) : r.p, hit = RNG() < p;
+    // where it goes: into him, or past him into the ground, a wall or a bank
+    let ex = t.x, ey = t.y, ez = veh ? 1.5 : (t.pose === 'prone' ? 0.3 : t.pose === 'crouch' ? 0.9 : 1.2);
+    if (!hit) { const sc = 0.6 + d * 0.012, ux = (t.x - sx) / d, uy = (t.y - sy) / d, side = gauss() * sc, over = rand(-0.2, 1) * (6 + d * 0.15);
+      ex = t.x + ux * over - uy * side; ey = t.y + uy * over + ux * side; ez = 0; }
+    // a hit already paid for his cover in the odds; a miss goes on until the ground, a wall or a bank stops it
+    const f = hit ? 1 : this.map.fireLine(sx, sy, sz, ex, ey, ez || 0.05); let blocked = false;
+    if (f < 1) { ex = sx + (ex - sx) * f; ey = sy + (ey - sy) * f; ez = sz + (ez - sz) * f; blocked = true; }
+    const kind = w.type === 'autocannon' ? 'autocannon' : w.snd === 'hmg' ? 'hmg' : w.type === 'mg' ? 'mg' : 'rifle';
+    src.rounds = (src.rounds || 0) + 1; const tracer = w.tr ? src.rounds % w.tr === 0 : false;
+    const b = { x0: sx, y0: sy, z0: sz, x1: ex, y1: ey, z1: ez, t: 0, T: dist(sx, sy, ex, ey) / (w.mv || 750), tracer, kind, team: src.squad ? src.squad.team : src.team, hit: hit && !blocked, tgt: t, w, src: r.shooter || src, a: Math.atan2(ey - sy, ex - sx) };
+    if (r.onHit) b.onHit = r.onHit;
+    this.bullets.push(b);
+    src.flash = 0.06; if (src.kind === 'sold') { src.lastShot = this.time; src.reveal = 2.5; } else this.muzzle(sx, sy, src.tr !== undefined ? src.tr : b.a, kind === 'autocannon' ? 1.6 : kind === 'hmg' ? 1.2 : 0.9);
+    this.sound(w.snd, sx, sy);
+  }
+  bulletArrive(b) {
+    const t = b.tgt, w = b.w;
+    if (b.onHit) b.onHit(b);
+    else if (b.hit && t.alive) {
+      if (t.kind === 'veh') { this.hitVehicle(t, b.x0, b.y0, w.pen, w.dmg * (w.type === 'autocannon' ? 1 : 0.18), b.src); t.shake && t.shake(0.25); }
+      else t.hit(w.dmg * rand(0.7, 1.3), b.src, b.src.kind === 'veh' ? w.name : undefined);
+    }
+    if (w.he && w.type === 'autocannon' && t.kind !== 'veh' && RNG() < 0.5 / Math.sqrt(w.burst || 1)) this.explode(b.x1, b.y1, { r: w.he.r, dmg: w.he.dmg * 0.4 }, b.src, true);
+    if (!(b.hit && t.kind === 'sold')) this.fx.push({ type: 'bimpact', x: b.x1, y: b.y1, z: b.z1, a: b.a, big: b.kind === 'autocannon' || b.kind === 'hmg', veh: b.hit && t.kind === 'veh', t: 0, life: 0.05, tracer: b.tracer });
+  }
   tracer(x0, y0, x1, y1, type) { this.tracers.push({ x0, y0, x1, y1, t: 0, life: type === 'autocannon' || type === 'mg' ? 0.18 : 0.12, type }); }
   muzzle(x, y, a, s) { this.fx.push({ type: 'flash', x, y, a, s, t: 0, life: 0.1 }); if (s > 2) for (let i = 0; i < 4; i++) this.smoke.push({ x: x + rand(-1, 1), y: y + rand(-1, 1), vx: Math.cos(a) * 3 + rand(-1, 1), vy: Math.sin(a) * 3 + rand(-1, 1), r: 2, g: 3, t: 0, life: 3, c: 200 }); }
   shell(x0, y0, x1, y1, speed, onHit) { const d = dist(x0, y0, x1, y1); this.proj.push({ kind: 'shell', x0, y0, x1, y1, t: 0, T: Math.max(0.05, d / speed), onHit }); }
@@ -384,6 +420,8 @@ class Game {
     // effects
     for (const f of this.fx) f.t += dt; this.fx = this.fx.filter(f => f.t < f.life);
     for (const t of this.tracers) t.t += dt; this.tracers = this.tracers.filter(t => t.t < t.life);
+    if (this.rounds.length) { const due = this.rounds.filter(r => r.due <= this.time); if (due.length) { this.rounds = this.rounds.filter(r => r.due > this.time); for (const r of due) this.fireRound(r); } }
+    if (this.bullets.length) { for (const b of this.bullets) { b.t += dt; if (b.t >= b.T && !b.done) { b.done = true; this.bulletArrive(b); } } this.bullets = this.bullets.filter(b => !b.done || b.t < b.T + 0.05); }
     for (const s of this.smoke) { s.t += dt; s.x += s.vx * dt + 0.6 * dt; s.y += s.vy * dt - 0.3 * dt; s.vx *= 0.98; s.vy *= 0.98; }
     this.smoke = this.smoke.filter(s => s.t < s.life); if (this.smoke.length > 900) this.smoke.splice(0, this.smoke.length - 900);
     for (const w of this.wrecks) { w.t += dt; if (w.t < 60 && RNG() < dt * 4) this.smoke.push({ x: w.x + rand(-1, 1), y: w.y + rand(-1, 1), vx: 0.5, vy: -0.3, r: 1.5, g: 2.5, t: 0, life: 7, c: 40 }); }

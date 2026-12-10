@@ -37,6 +37,13 @@ class Sfx {
     const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     s.connect(f); f.connect(g); g.connect(this.out); s.start(t0, Math.random()); s.stop(t0 + dur + 0.05);
   }
+  report(t, att, d, heavy) {
+    const near = clamp(1 - d / 500, 0, 1);
+    if (near > 0) this.burst(t, 0.04, 2600 / Math.sqrt(heavy), 0.6, 0.32 * att * near, 'highpass');
+    this.burst(t, 0.07 + 0.05 * heavy, (d > 350 ? 700 : 1300) / Math.sqrt(heavy), 0.8, 0.34 * att);
+    this.burst(t + 0.01, 0.16 * heavy, 420 / Math.sqrt(heavy), 0.6, 0.2 * att, 'lowpass');
+    if (Math.random() < 0.6) this.burst(t + 0.18 + d / 2400 + Math.random() * 0.15, 0.5 + 0.2 * heavy, 280, 0.6, 0.07 * att * (0.4 + (1 - near)), 'lowpass');
+  }
   tone(t0, dur, f0, f1, gain, type = 'sine') {
     const ac = this.ac, o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
     const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -56,7 +63,7 @@ class Sfx {
     if (!this.ac || this.vol <= 0) return;
     const now = this.ac.currentTime;
     if (now - this.last > 0.1) { this.last = now; this.recent = 0; }
-    if (this.recent > 7 && !force) return;
+    if (this.recent > 16 && !force) return;
     const d = dist(x, y, cam.x, cam.y) / Math.max(0.6, cam.z) * 1.2;
     let att = force ? 1 : clamp(1 - d / 1100, 0, 1) ** 2;
     if (att < 0.02) return;
@@ -64,10 +71,15 @@ class Sfx {
     const t = now + Math.min(0.4, d / 1500);
     const lp = d > 350;
     switch (kind) {
-      case 'rifle': this.burst(t, 0.09, lp ? 900 : 1800, 0.8, 0.35 * att); break;
-      case 'mg': for (let i = 0; i < 4; i++) this.burst(t + i * 0.065, 0.07, lp ? 800 : 1500, 0.8, 0.3 * att); break;
-      case 'hmg': for (let i = 0; i < 4; i++) this.burst(t + i * 0.11, 0.12, lp ? 500 : 900, 0.7, 0.45 * att); break;
-      case 'auto': for (let i = 0; i < 3; i++) this.burst(t + i * 0.16, 0.18, 600, 0.7, 0.55 * att); break;
+      // one report per round: the sharp crack of the muzzle blast, its body, and the echo rolling back off the hills
+      case 'rifle': this.report(t, att, d, 1); break;
+      case 'mg': this.report(t, att * 0.9, d, 1.08); break;
+      case 'hmg': this.report(t, att * 1.2, d, 1.7); break;
+      case 'auto': this.report(t, att * 1.3, d, 2.3); this.tone(t, 0.12, 120, 50, 0.25 * att); break;
+      // a round passing close: the supersonic snap, then the whine of a ricochet or the thud into the ground
+      case 'crack': this.burst(now, 0.025, 3600, 0.7, 0.55, 'highpass'); this.burst(now + 0.004, 0.05, 1900, 1.5, 0.3); break;
+      case 'zing': this.tone(now, rand(0.3, 0.6), rand(2200, 3200), rand(700, 1100), 0.08, 'triangle'); break;
+      case 'thud': this.burst(t, 0.08, 500, 1, 0.2 * att, 'lowpass'); break;
       case 'cannon': this.burst(t, 0.9, 380, 0.5, 0.9 * att, 'lowpass'); this.tone(t, 0.4, 90, 35, 0.6 * att); break;
       case 'rocket': this.burst(t, 0.6, 2500, 0.6, 0.35 * att, 'bandpass', 600); break;
       case 'mortar': this.burst(t, 0.3, 300, 0.7, 0.5 * att, 'lowpass'); break;
