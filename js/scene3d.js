@@ -479,6 +479,17 @@ Object.assign(Renderer.prototype, {
     }
     const gm = this.mergeGroup(g); gm.visible = false; grp.add(gm); return gm;
   },
+  // the frame-rate governor: whatever preset was chosen, a device that cannot keep up sheds the costliest work, step by step
+  shed(ui) {
+    const st = this.shedStep = (this.shedStep || 0) + 1, sun = this.sun;
+    if (st === 1 && this.post) { if (this.post.dispose) this.post.dispose(); this.post = null; this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.shadowDirty(); this.resize(); }
+    else if (st <= 2 && this.grass) { this.grass.im.visible = false; this.scene.remove(this.grass.im); this.grass = null; this.shedStep = 2; }
+    else if (st <= 3) { this.shedStep = 3; this.halfShadow = true; this.q.lod = Math.min(this.q.lod || 520, 240); this.tlX = -1e9; if (this.treeChunks) for (const c of this.treeChunks) for (const im of c.near) im.castShadow = false;
+      if (sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } } }
+    else if (st <= 4) { this.shedStep = 4; this.floorK = 0.5; }
+    else { this.shedStep = 5; return; }
+    if (!this.shedSaid && ui && ui.flashMsg) { this.shedSaid = true; ui.flashMsg('Frame rate low: easing off the graphics. The Mobile setting is built for phones.'); }
+  },
   shadowDirty() { this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); },
   resize() {
     // phones: their screens are dense enough that 1.4x (1.1x at eye level, where the whole horizon is drawn) looks sharp and costs half the pixels
@@ -617,9 +628,15 @@ Object.assign(Renderer.prototype, {
         const mob = this.q.mobile, slow = this.ftAvg > (mob ? 19.5 : Math.max(22, tgt * 1.25)), fast = this.ftAvg < (mob ? 17.6 : Math.max(14, tgt * 0.9)) && (!mob || this.realT - (this.lastDown || -99) > 8);
         if (slow && mob) this.lastDown = this.realT;
         if (slow && this.post && this.q.ao && !this.post.aoOff) { this.post.aoOff = true; this.rsT = 2.5; }
+        // badly behind (under ~25 fps): drop bloom, grass and tree shadows straight away, before blurring the picture
+        else if (slow && this.ftAvg > 40 && (this.shedStep || 0) < 3 && this.realT > 4) { this.shed(ui); this.rsT = 2; }
         else if (slow && this.gl.shadowMap.type === THREE.PCFSoftShadowMap) { this.gl.shadowMap.type = THREE.PCFShadowMap; this.shadowDirty(); this.rsT = 2.5; }
         else {
-          if (slow) this.rscale = Math.max(this.coarse ? 0.6 : this.q.minScale || 0.75, this.rscale - 0.05);
+          const floor = this.floorK || (this.coarse ? 0.6 : this.q.minScale || 0.75);
+          // already as soft as allowed and still dropping frames: give up an effect instead, one at a time
+          if (slow && this.rscale <= floor + 1e-6) { this.slowN = (this.slowN || 0) + 1; if (this.slowN >= 3 && this.realT > 6) { this.slowN = 0; this.shed(ui); } }
+          else if (!slow) this.slowN = 0;
+          if (slow) this.rscale = Math.max(floor, this.rscale - (this.ftAvg > 33 ? 0.1 : 0.05));
           else if (fast && this.rscale < 1) this.rscale = Math.min(1, this.rscale + 0.05);
           else if (fast && this.post && this.post.aoOff && this.ftAvg < 11) this.post.aoOff = false;
           if (this.rscale !== prev) { this.resize(); this.rsT = 2.5; } else this.rsT = 1;
@@ -629,7 +646,7 @@ Object.assign(Renderer.prototype, {
     if (this.pmc !== !!this.pmCam) this.resize();
     // eye level on a phone: the far forest is lost in haze anyway, so stop drawing it; shadows refresh every other frame
     this.updateTreeLod();
-    if (this.coarse && (this.fpv || this.q.mobile)) { this.gl.shadowMap.autoUpdate = false; this.shF = (this.shF || 0) + 1; this.gl.shadowMap.needsUpdate = this.shF % 2 === 0; } else if (!this.gl.shadowMap.autoUpdate) this.gl.shadowMap.autoUpdate = true;
+    if ((this.coarse && (this.fpv || this.q.mobile)) || this.halfShadow) { this.gl.shadowMap.autoUpdate = false; this.shF = (this.shF || 0) + 1; this.gl.shadowMap.needsUpdate = this.shF % 2 === 0; } else if (!this.gl.shadowMap.autoUpdate) this.gl.shadowMap.autoUpdate = true;
     if (this.post && this.coarse) { const off = !!this.fpv; if (this.post.fpAo !== off) { this.post.fpAo = off; if (off) { this.post.aoPrev = this.post.aoOff; this.post.aoOff = true; } else this.post.aoOff = this.post.aoPrev; } }
     this.updateCamera(dt);
     this.updateSeeThrough(dt);

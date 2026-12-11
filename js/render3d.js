@@ -41,7 +41,7 @@ const GFX = {
 class Renderer {
   constructor(canvas, game) {
     this.cv = canvas; this.g = game; const m = game.map; this.m = m;
-    this.q = GFX[game.gfx] || GFX.high;
+    this.q = Object.assign({}, GFX[game.gfx] || GFX.high); // a copy: the frame-rate governor may lower it during the battle
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa, powerPreference: 'high-performance' });
     this.gl.outputEncoding = THREE.sRGBEncoding; this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = 0.92;
     this.uTime = { value: 0 };
